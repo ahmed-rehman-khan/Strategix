@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Home from "./pages/Home";
 import TicTacToe from "./pages/TicTacToe";
 import SettingsPanel from "./components/SettingsPanel";
+import { Icon, type IconName } from "./components/Icon";
 import { useApiStatus } from "./useApiStatus";
 
 function useRoute() {
@@ -15,7 +16,11 @@ function useRoute() {
   return route;
 }
 
-const SOON = ["Arena", "Algorithm Lab", "Profile"];
+const SOON: { label: string; icon: IconName }[] = [
+  { label: "Arena", icon: "trophy" },
+  { label: "Algorithm Lab", icon: "flask" },
+  { label: "Profile", icon: "user" },
+];
 
 export default function App() {
   const route = useRoute();
@@ -26,25 +31,36 @@ export default function App() {
     <div className="app">
       <aside className="side">
         <a className="brand" href="#/">
-          <svg viewBox="0 0 28 28" width="30" height="30" aria-hidden="true">
-            <rect width="28" height="28" rx="8" fill="var(--panel-2)" stroke="var(--line)" />
+          <svg viewBox="0 0 28 28" width="32" height="32" aria-hidden="true">
+            <rect width="28" height="28" rx="8" fill="var(--panel-2)" stroke="var(--line-strong)" />
             <path d="M14 7 8.5 15M14 7l5.5 8M8.5 15 6.5 21M8.5 15l2 6M19.5 15l-2 6M19.5 15l2 6" stroke="var(--ai)" strokeWidth="1.6" strokeLinecap="round" fill="none" />
             <circle cx="14" cy="7" r="2.6" fill="var(--human)" />
           </svg>
           Strategix
         </a>
         <nav className="nav" aria-label="Main">
-          <a href="#/" aria-current={route === "/" || route === "/tictactoe" ? "page" : undefined}>Play</a>
-          {SOON.map((s) => (<span key={s} className="soon" aria-disabled="true">{s}<small>Soon</small></span>))}
+          <p className="grp">Play</p>
+          <a className="item" href="#/" aria-current={route === "/" || route === "/tictactoe" ? "page" : undefined}>
+            <Icon name="play" />Games
+          </a>
+          <p className="grp">Coming up</p>
+          {SOON.map((s) => (
+            <span key={s.label} className="item off" aria-disabled="true">
+              <Icon name={s.icon} />{s.label}<small>Soon</small>
+            </span>
+          ))}
         </nav>
         <div className="side-foot">
-          <span className={`engine ${status.state}`} role="status">
+          <div className={`foot-card engine ${status.state}`} role="status">
             <i className="dot" />
-            {status.state === "checking" && "Connecting…"}
-            {status.state === "online" && `Engine online · ${status.latencyMs} ms`}
-            {status.state === "offline" && "Engine offline"}
-          </span>
-          <button className="btn" onClick={() => setSettingsOpen(true)}>Settings</button>
+            <div>
+              <b>{status.state === "online" ? "Engine online" : status.state === "offline" ? "Engine offline" : "Connecting…"}</b>
+              {status.state === "online" && <span>{status.latencyMs} ms · v{status.version}</span>}
+            </div>
+          </div>
+          <button className="btn wide" onClick={() => setSettingsOpen(true)}>
+            <Icon name="sliders" />Settings
+          </button>
         </div>
       </aside>
       <main className="page">{route === "/tictactoe" ? <TicTacToe /> : <Home />}</main>
