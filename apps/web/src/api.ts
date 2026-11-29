@@ -9,9 +9,10 @@ export interface MoveResult {
   nodes: number;
   time_ms: number;
   scores: Record<string, number>;
+  reason: string;
 }
 
-export async function tttMove(board: number[], level: Level, algorithm: Algo): Promise<MoveResult> {
+export async function tttMove(board: number[], level: Level, algorithm: Algo = "alphabeta"): Promise<MoveResult> {
   const res = await fetch(`${BASE}/games/tictactoe/move`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

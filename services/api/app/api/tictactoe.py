@@ -4,17 +4,17 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.domain.agents.minimax import MinimaxAgent
-from app.domain.games.tictactoe import TicTacToe, TTTState
+from app.domain.games.tictactoe import TicTacToe, TTTState, winner
 
 router = APIRouter(prefix="/games/tictactoe", tags=["tic-tac-toe"])
 
 Level = Literal["beginner", "easy", "medium", "hard", "master"]
 # depth = how far the AI looks ahead; epsilon = chance it plays a random move on purpose.
 LEVELS: dict[str, dict[str, float | int | None]] = {
-    "beginner": {"depth": 1, "epsilon": 0.6},
-    "easy": {"depth": 2, "epsilon": 0.3},
-    "medium": {"depth": 3, "epsilon": 0.12},
-    "hard": {"depth": 4, "epsilon": 0.0},
+    "beginner": {"depth": 1, "epsilon": 0.7},
+    "easy": {"depth": 2, "epsilon": 0.4},
+    "medium": {"depth": 3, "epsilon": 0.2},
+    "hard": {"depth": 4, "epsilon": 0.06},
     "master": {"depth": None, "epsilon": 0.0},
 }
 
@@ -31,6 +31,23 @@ class MoveResponse(BaseModel):
     nodes: int
     time_ms: float
     scores: dict[int, float]
+    reason: str
+
+
+def _reason(state: TTTState, move: int, value: float, slipped: bool) -> str:
+    """A short, human-readable key describing why the AI played this move."""
+    if slipped:
+        return "slip"
+    mine = 1 if TicTacToe().to_play(state) == 0 else 2
+    after = list(state.board)
+    after[move] = mine
+    if winner(tuple(after)) == mine:
+        return "win"
+    probe = list(state.board)
+    probe[move] = 3 - mine
+    if winner(tuple(probe)) == 3 - mine:
+        return "block"
+    return "forced_win" if value > 0 else "lost" if value < 0 else "solid"
 
 
 @router.post("/move", response_model=MoveResponse)
@@ -55,4 +72,5 @@ def choose_move(req: MoveRequest) -> MoveResponse:
         nodes=agent.nodes,
         time_ms=round(agent.elapsed_ms, 2),
         scores=agent.scores,
+        reason=_reason(state, move, agent.value, agent.slipped),
     )

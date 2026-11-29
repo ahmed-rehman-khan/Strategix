@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
-import { tttMove, type Algo, type Level, type MoveResult } from "../api";
-import AiMind from "../components/AiMind";
+import { tttMove, type Level, type MoveResult } from "../api";
 import { Seg } from "../components/Seg";
 import { useSettings } from "../settings";
 
@@ -9,8 +8,23 @@ const LEVELS: { id: Level; label: string }[] = [
   { id: "beginner", label: "Beginner" }, { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" },
   { id: "hard", label: "Hard" }, { id: "master", label: "Master" },
 ];
+const NOTES: Record<Level, string> = {
+  beginner: "Looks one move ahead and plays at random most of the time.",
+  easy: "Sees immediate wins and threats, but often plays a random move.",
+  medium: "Looks three moves ahead and slips up now and then.",
+  hard: "Looks four moves ahead and rarely makes a mistake.",
+  master: "Searches the whole game and never makes a mistake.",
+};
+const REASONS: Record<string, string> = {
+  win: "It took the winning move.",
+  block: "It blocked your winning move.",
+  forced_win: "It has found a forced win and is closing it out.",
+  lost: "It sees the position is lost with best play, and is playing on.",
+  solid: "It chose the strongest move it could find.",
+  slip: "It played a weaker move on purpose at this difficulty.",
+};
 const EMPTY = Array<number>(9).fill(0);
-type Info = MoveResult & { level: Level; algo: Algo };
+const ERROR = "The engine did not respond. Check your connection, then retry.";
 
 function findWinner(b: number[]) {
   for (const [a, c, d] of LINES) if (b[a] && b[a] === b[c] && b[a] === b[d]) return { mark: b[a], line: [a, c, d] };
@@ -29,21 +43,13 @@ function Mark({ mark, mine }: { mark: number; mine: boolean }) {
   );
 }
 
-function verdict(i: Info) {
-  if (i.value > 0) return "It has found a forced win.";
-  if (i.value < 0) return "It sees it is losing with best play.";
-  return i.level === "master" ? "It sees a draw with best play." : "No forced result within its search depth.";
-}
-
 export default function TicTacToe() {
   const [board, setBoard] = useState<number[]>(EMPTY);
   const [human, setHuman] = useState<1 | 2>(1);
   const [level, setLevel] = useState<Level>("hard");
-  const [algo, setAlgo] = useState<Algo>("alphabeta");
   const [busy, setBusy] = useState(false);
-  const [info, setInfo] = useState<Info | null>(null);
+  const [info, setInfo] = useState<MoveResult | null>(null);
   const [hint, setHint] = useState<number | null>(null);
-  const [showEval, setShowEval] = useState(false);
   const [error, setError] = useState("");
   const [dismissed, setDismissed] = useState(false);
   const gen = useRef(0);
@@ -58,12 +64,12 @@ export default function TicTacToe() {
     const id = ++gen.current;
     setBusy(true); setError(""); setHint(null);
     try {
-      const [res] = await Promise.all([tttMove(b, level, algo), new Promise<void>((r) => setTimeout(r, 350))]);
+      const [res] = await Promise.all([tttMove(b, level), new Promise<void>((r) => setTimeout(r, 350))]);
       if (id !== gen.current) return;
-      setInfo({ ...res, level, algo });
+      setInfo(res);
       setBoard(b.map((v, i) => (i === res.move ? aiMark : v)));
     } catch {
-      if (id === gen.current) setError("The engine did not respond. Check your connection, then retry.");
+      if (id === gen.current) setError(ERROR);
     } finally {
       if (id === gen.current) setBusy(false);
     }
@@ -85,8 +91,8 @@ export default function TicTacToe() {
   async function getHint() {
     if (busy || over || !humanTurn) return;
     setBusy(true); setError("");
-    try { setHint((await tttMove(board, "master", "alphabeta")).move); }
-    catch { setError("The engine did not respond. Check your connection, then retry."); }
+    try { setHint((await tttMove(board, "master")).move); }
+    catch { setError(ERROR); }
     finally { setBusy(false); }
   }
 
@@ -100,29 +106,24 @@ export default function TicTacToe() {
       <p className="sub" aria-live="polite">{status}</p>
       <div className="play">
         <div className="stage">
-        <div className="board" role="grid" aria-label="Tic-Tac-Toe board">
-          {board.map((v, i) => {
-            const score = showEval && !v ? info?.scores[i] : undefined;
-            const cls = ["cell", hint === i ? "hint" : "", win?.line.includes(i) ? `win ${win.mark === human ? "h" : "a"}` : ""].join(" ");
-            return (
-              <button key={i} className={cls} onClick={() => play(i)} disabled={busy || over || !!v}
-                aria-label={`Row ${Math.floor(i / 3) + 1}, column ${(i % 3) + 1}, ${v === 0 ? "empty" : v === 1 ? "X" : "O"}`}>
-                {v !== 0 && <Mark mark={v} mine={v === human} />}
-                {score !== undefined && (
-                  <span className={`val ${score > 0 ? "win" : score < 0 ? "loss" : "draw"}`} title={score > 0 ? "AI saw a win here" : score < 0 ? "AI saw a loss here" : "AI saw a draw here"}>
-                    {score > 0 ? "▲" : score < 0 ? "▼" : "●"}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+          <div className="board" role="grid" aria-label="Tic-Tac-Toe board">
+            {board.map((v, i) => {
+              const cls = ["cell", hint === i ? "hint" : "", win?.line.includes(i) ? `win ${win.mark === human ? "h" : "a"}` : ""].join(" ");
+              return (
+                <button key={i} className={cls} onClick={() => play(i)} disabled={busy || over || !!v}
+                  aria-label={`Row ${Math.floor(i / 3) + 1}, column ${(i % 3) + 1}, ${v === 0 ? "empty" : v === 1 ? "X" : "O"}`}>
+                  {v !== 0 && <Mark mark={v} mine={v === human} />}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="side-cards">
           <section className="card">
             <h2>Opponent</h2>
             <Seg label="Difficulty" value={level} options={LEVELS} onChange={setLevel} />
+            <p className="note">{NOTES[level]}</p>
             <h3>You play</h3>
             <Seg label="Your mark" value={human} options={[{ id: 1, label: "X, moves first" }, { id: 2, label: "O, moves second" }]}
               onChange={(m) => { setHuman(m as 1 | 2); newGame(m as 1 | 2); }} />
@@ -138,24 +139,17 @@ export default function TicTacToe() {
           </section>
 
           {settings.aiPanel && (
-          <section className="card">
-            <h2>AI mind</h2>
-            <Seg label="Search method" value={algo} options={[{ id: "alphabeta", label: "Alpha-beta" }, { id: "minimax", label: "Plain minimax" }]} onChange={setAlgo} />
-            <AiMind info={info} />
-            {info && (
-              <>
-                <dl className="stats">
-                  <div><dt>Positions searched</dt><dd>{info.nodes.toLocaleString()}</dd></div>
-                  <div><dt>Time</dt><dd>{info.time_ms} ms</dd></div>
-                </dl>
-                <p className="note">{verdict(info)}</p>
-                <label className="check">
-                  <input type="checkbox" checked={showEval} onChange={(e) => setShowEval(e.target.checked)} />
-                  Show how it rated the cells it passed on
-                </label>
-              </>
-            )}
-          </section>
+            <section className="card">
+              <h2>Why the AI chose its move</h2>
+              {info ? (
+                <>
+                  <p className="why">{REASONS[info.reason] ?? REASONS.solid}</p>
+                  <p className="note">Searched {info.nodes.toLocaleString()} positions in {info.time_ms} ms.</p>
+                </>
+              ) : (
+                <p className="note">Make a move and the AI will explain its reply.</p>
+              )}
+            </section>
           )}
         </div>
       </div>

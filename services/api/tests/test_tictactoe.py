@@ -3,7 +3,7 @@ import random
 from fastapi.testclient import TestClient
 
 from app.domain.agents.minimax import MinimaxAgent
-from app.domain.games.tictactoe import TicTacToe
+from app.domain.games.tictactoe import TicTacToe, TTTState
 from app.main import app
 
 client = TestClient(app)
@@ -52,3 +52,30 @@ def test_api_rejects_bad_boards() -> None:
     url = "/games/tictactoe/move"
     assert client.post(url, json={"board": [2, 2, 2, 0, 0, 0, 0, 0, 0]}).status_code == 422
     assert client.post(url, json={"board": [1, 1, 1, 2, 2, 0, 0, 0, 0]}).status_code == 422
+
+
+def test_takes_the_win_and_blocks_threats() -> None:
+    game, agent = TicTacToe(), MinimaxAgent()
+    assert agent.choose_move(game, TTTState((1, 1, 0, 2, 2, 0, 0, 0, 0))) == 2
+    assert agent.choose_move(game, TTTState((1, 1, 0, 2, 0, 0, 0, 0, 0))) == 2
+
+
+def test_always_takes_an_immediate_win() -> None:
+    rng = random.Random(7)
+    game = TicTacToe()
+    agent: MinimaxAgent = MinimaxAgent(rng=rng)
+    checked = 0
+    for _ in range(300):
+        s = game.initial_state()
+        for _ in range(rng.randint(0, 6)):
+            if game.is_terminal(s):
+                break
+            s = game.apply(s, rng.choice(game.legal_moves(s)))
+        if game.is_terminal(s):
+            continue
+        me = game.to_play(s)
+        wins = [m for m in game.legal_moves(s) if game.utility(game.apply(s, m), me) > 0]
+        if wins:
+            assert agent.choose_move(game, s) in wins
+            checked += 1
+    assert checked > 20

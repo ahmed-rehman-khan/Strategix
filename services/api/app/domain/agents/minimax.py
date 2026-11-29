@@ -31,6 +31,7 @@ class MinimaxAgent(Agent[S, M]):
         self.value = 0.0
         self.elapsed_ms = 0.0
         self.scores: dict[M, float] = {}
+        self.slipped = False
 
     def choose_move(self, game: Game[S, M], state: S, budget: SearchBudget = SearchBudget()) -> M:
         start = time.perf_counter()
@@ -43,14 +44,18 @@ class MinimaxAgent(Agent[S, M]):
         self.value = max(self.scores.values())
         best = [m for m, v in self.scores.items() if v == self.value]
         self.elapsed_ms = (time.perf_counter() - start) * 1000
+        self.slipped = False
         if self.rng.random() < self.epsilon:
-            return self.rng.choice(list(self.scores))
+            pick = self.rng.choice(list(self.scores))
+            self.slipped = self.scores[pick] < self.value
+            return pick
         return self.rng.choice(best)
 
     def _search(self, game: Game[S, M], state: S, depth: int, alpha: float, beta: float) -> float:
         self.nodes += 1
         if game.is_terminal(state):
-            return game.utility(state, game.to_play(state))
+            # Scale by remaining depth so faster wins (and slower losses) score higher.
+            return game.utility(state, game.to_play(state)) * (1 + 0.01 * max(depth, 0))
         if depth <= 0:
             return 0.0
         best = -INF
