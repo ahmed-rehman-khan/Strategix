@@ -1,42 +1,58 @@
+import { useEffect, useState } from "react";
+import Home from "./pages/Home";
+import TicTacToe from "./pages/TicTacToe";
 import { useApiStatus } from "./useApiStatus";
+import { useTheme } from "./theme";
 
-// A small search tree: the root is the position, leaves are candidate lines.
-const EDGES: [number, number, number, number][] = [
-  [160, 28, 60, 100], [160, 28, 160, 100], [160, 28, 260, 100],
-  [60, 100, 30, 176], [60, 100, 90, 176], [160, 100, 130, 176],
-  [160, 100, 190, 176], [260, 100, 230, 176], [260, 100, 290, 176],
-];
-const NODES: [number, number][] = [
-  [160, 28], [60, 100], [160, 100], [260, 100],
-  [30, 176], [90, 176], [130, 176], [190, 176], [230, 176], [290, 176],
-];
+function useRoute() {
+  const get = () => window.location.hash.replace(/^#/, "") || "/";
+  const [route, setRoute] = useState(get);
+  useEffect(() => {
+    const on = () => setRoute(get());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return route;
+}
+
+const SOON = ["Arena", "Algorithm Lab", "Profile"];
 
 export default function App() {
+  const route = useRoute();
   const status = useApiStatus();
-  const online = status.state === "online";
+  const [theme, toggleTheme] = useTheme();
 
   return (
-    <main className="shell">
-      <svg className={`tree ${online ? "lit" : ""}`} viewBox="0 0 320 204" role="img"
-           aria-label="Search tree that lights up when the engine is reachable">
-        {EDGES.map(([x1, y1, x2, y2], i) => (
-          <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} />
-        ))}
-        {NODES.map(([cx, cy], i) => (
-          <circle key={i} cx={cx} cy={cy} r={i === 0 ? 7 : 5}
-                  style={{ transitionDelay: `${i * 90}ms` }} />
-        ))}
-      </svg>
-
-      <h1>Strategix</h1>
-      <p className="lede">Play Tic-Tac-Toe, Connect Four and Chess against engines that show their reasoning.</p>
-
-      <p className={`status ${status.state}`} role="status">
-        <span className="dot" />
-        {status.state === "checking" && "Connecting to the engine…"}
-        {status.state === "online" && `Engine online · v${status.version} · ${status.latencyMs} ms`}
-        {status.state === "offline" && `Engine unreachable: ${status.reason}`}
-      </p>
-    </main>
+    <div className="app">
+      <aside className="side">
+        <a className="brand" href="#/">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+            <g stroke="var(--ai)" strokeWidth="1.8" strokeLinecap="round" fill="none">
+              <path d="M12 5 6 13M12 5l6 8M6 13l-3 6M6 13l3 6M18 13l-3 6M18 13l3 6" />
+            </g>
+            <circle cx="12" cy="5" r="2.6" fill="var(--human)" />
+          </svg>
+          Strategix
+        </a>
+        <nav className="nav" aria-label="Main">
+          <a href="#/" aria-current={route === "/" || route === "/tictactoe" ? "page" : undefined}>Play</a>
+          {SOON.map((s) => (
+            <span key={s} className="soon" aria-disabled="true">{s}<small>Soon</small></span>
+          ))}
+        </nav>
+        <div className="side-foot">
+          <span className={`engine ${status.state}`} role="status">
+            <i className="dot" />
+            {status.state === "checking" && "Connecting…"}
+            {status.state === "online" && `Engine online · ${status.latencyMs} ms`}
+            {status.state === "offline" && "Engine offline"}
+          </span>
+          <button className="btn" onClick={toggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}>
+            {theme === "light" ? "Dark theme" : "Light theme"}
+          </button>
+        </div>
+      </aside>
+      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : <Home />}</main>
+    </div>
   );
 }
