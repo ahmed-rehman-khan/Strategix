@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import Home from "./pages/Home";
 import TicTacToe from "./pages/TicTacToe";
+import Inspector from "./pages/Inspector";
+import { useSettings } from "./settings";
 import SettingsPanel from "./components/SettingsPanel";
 import { Icon, type IconName } from "./components/Icon";
 import { useApiStatus } from "./useApiStatus";
@@ -26,6 +28,7 @@ export default function App() {
   const route = useRoute();
   const status = useApiStatus();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { s: settings } = useSettings();
 
   return (
     <div className="app">
@@ -43,6 +46,12 @@ export default function App() {
           <a className="item" href="#/" aria-current={route === "/" || route === "/tictactoe" ? "page" : undefined}>
             <Icon name="play" />Games
           </a>
+          {settings.presenter && (
+            <>
+              <p className="grp">Present</p>
+              <a className="item" href="#/inspector" aria-current={route === "/inspector" ? "page" : undefined}><Icon name="pulse" />Inspector</a>
+            </>
+          )}
           <p className="grp">Coming up</p>
           {SOON.map((s) => (
             <span key={s.label} className="item off" aria-disabled="true">
@@ -63,7 +72,7 @@ export default function App() {
           </button>
         </div>
       </aside>
-      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : <Home />}</main>
+      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/inspector" ? <Inspector /> : <Home />}</main>
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );

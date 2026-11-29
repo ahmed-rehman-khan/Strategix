@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
-import { tttMove, type Level, type MoveResult } from "../api";
+import { tttMove, type Agent, type Level, type MoveResult, type Version } from "../api";
+import { addDecision } from "../decisions";
+import { REASONS } from "../reasons";
 import { Seg } from "../components/Seg";
 import { useSettings } from "../settings";
 
@@ -15,13 +17,16 @@ const NOTES: Record<Level, string> = {
   hard: "Looks four moves ahead and rarely makes a mistake.",
   master: "Searches the whole game and never makes a mistake.",
 };
-const REASONS: Record<string, string> = {
-  win: "It took the winning move.",
-  block: "It blocked your winning move.",
-  forced_win: "It has found a forced win and is closing it out.",
-  lost: "It sees the position is lost with best play, and is playing on.",
-  solid: "It chose the strongest move it could find.",
-  slip: "It played a weaker move on purpose at this difficulty.",
+const AGENTS: { id: Agent; label: string }[] = [
+  { id: "search", label: "Search AI" }, { id: "learner", label: "Learning AI" }, { id: "reflex", label: "Reflex AI" },
+];
+const VERSIONS: { id: Version; label: string }[] = [
+  { id: "v1", label: "v1" }, { id: "v2", label: "v2" }, { id: "v3", label: "v3" },
+];
+const VERSION_NOTES: Record<Version, string> = {
+  v1: "Trained on 300 self-play games. It has barely started learning.",
+  v2: "Trained on 5,000 self-play games. It plays sensibly but still falls for traps.",
+  v3: "Trained on 100,000 self-play games. It has learned never to lose.",
 };
 const EMPTY = Array<number>(9).fill(0);
 const ERROR = "The engine did not respond. Check your connection, then retry.";
@@ -47,6 +52,8 @@ export default function TicTacToe() {
   const [board, setBoard] = useState<number[]>(EMPTY);
   const [human, setHuman] = useState<1 | 2>(1);
   const [level, setLevel] = useState<Level>("hard");
+  const [agent, setAgent] = useState<Agent>("search");
+  const [version, setVersion] = useState<Version>("v3");
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<MoveResult | null>(null);
   const [hint, setHint] = useState<number | null>(null);
@@ -64,9 +71,13 @@ export default function TicTacToe() {
     const id = ++gen.current;
     setBusy(true); setError(""); setHint(null);
     try {
-      const [res] = await Promise.all([tttMove(b, level), new Promise<void>((r) => setTimeout(r, 350))]);
+      const [res] = await Promise.all([tttMove(b, { agent, level, version }), new Promise<void>((r) => setTimeout(r, 350))]);
       if (id !== gen.current) return;
       setInfo(res);
+      addDecision({
+        agent: agent === "search" ? `Search AI · ${level}` : agent === "learner" ? `Learning AI · ${version}` : "Reflex AI",
+        board: b, aiMark, result: res,
+      });
       setBoard(b.map((v, i) => (i === res.move ? aiMark : v)));
     } catch {
       if (id === gen.current) setError(ERROR);
@@ -91,7 +102,7 @@ export default function TicTacToe() {
   async function getHint() {
     if (busy || over || !humanTurn) return;
     setBusy(true); setError("");
-    try { setHint((await tttMove(board, "master")).move); }
+    try { setHint((await tttMove(board, { agent: "search", level: "master" })).move); }
     catch { setError(ERROR); }
     finally { setBusy(false); }
   }
@@ -122,8 +133,20 @@ export default function TicTacToe() {
         <div className="side-cards">
           <section className="card">
             <h2>Opponent</h2>
-            <Seg label="Difficulty" value={level} options={LEVELS} onChange={setLevel} />
-            <p className="note">{NOTES[level]}</p>
+            <Seg label="Opponent type" value={agent} options={AGENTS} onChange={setAgent} />
+            {agent === "search" && (
+              <>
+                <Seg label="Difficulty" value={level} options={LEVELS} onChange={setLevel} />
+                <p className="note">{NOTES[level]}</p>
+              </>
+            )}
+            {agent === "learner" && (
+              <>
+                <Seg label="Model version" value={version} options={VERSIONS} onChange={setVersion} />
+                <p className="note">{VERSION_NOTES[version]}</p>
+              </>
+            )}
+            {agent === "reflex" && <p className="note">Follows fixed rules: win if it can, block if it must, then centre, corners, sides.</p>}
             <h3>You play</h3>
             <Seg label="Your mark" value={human} options={[{ id: 1, label: "X, moves first" }, { id: 2, label: "O, moves second" }]}
               onChange={(m) => { setHuman(m as 1 | 2); newGame(m as 1 | 2); }} />
