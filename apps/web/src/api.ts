@@ -1,3 +1,5 @@
+import { clearSession, getToken, setPlayer, setSession, type Player } from "./session";
+
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
 export type Level = "easy" | "medium" | "hard";
@@ -48,7 +50,10 @@ export interface BenchRow {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, init);
+  const headers = new Headers(init?.headers);
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${BASE}${path}`, { ...init, headers });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -65,3 +70,46 @@ export const fetchRegression = (degree: number, metric: Metric) =>
   request<Regression>(`/games/tictactoe/models/regression?degree=${degree}&metric=${metric}`);
 export const compareSearch = (board: number[]) => request<Compare>("/games/tictactoe/compare", post({ board }));
 export const fetchBenchmark = () => request<BenchRow[]>("/games/tictactoe/benchmark");
+
+export interface MoveLog {
+  cell: number;
+  by: "human" | "ai";
+  value?: number;
+  reason?: string;
+  nodes?: number;
+  time_ms?: number;
+  scores?: Record<string, number>;
+}
+export interface StoredMove { ply: number; by: "human" | "ai"; cell: number; value: number | null; reason: string | null; nodes: number; time_ms: number; scores: Record<string, number> | null }
+export interface GameSummary { id: string; created_at: string; agent: string; label: string; human_mark: 1 | 2; result: "win" | "loss" | "draw"; moves: number }
+export interface GameDetail extends Omit<GameSummary, "moves"> { moves: StoredMove[] }
+interface Tally { games: number; wins: number; draws: number; losses: number }
+export interface Stats extends Tally { by_agent: (Tally & { label: string })[] }
+
+export const recordGame = (body: { agent: Agent; label: string; human_mark: 1 | 2; moves: MoveLog[] }) =>
+  request<GameSummary>("/history/tictactoe", post(body));
+export const fetchHistory = () => request<GameSummary[]>("/history");
+export const fetchGame = (id: string) => request<GameDetail>(`/history/${id}`);
+export const fetchStats = () => request<Stats>("/history/stats");
+
+interface AuthOut { token: string; player: Player }
+
+export async function startSession() {
+  if (getToken()) {
+    try { setPlayer(await request<Player>("/auth/me")); return; } catch { clearSession(); }
+  }
+  const r = await request<AuthOut>("/auth/guest", { method: "POST" });
+  setSession(r.token, r.player);
+}
+export async function register(email: string, password: string) {
+  const r = await request<AuthOut>("/auth/register", post({ email, password }));
+  setSession(r.token, r.player);
+}
+export async function login(email: string, password: string) {
+  const r = await request<AuthOut>("/auth/login", post({ email, password }));
+  setSession(r.token, r.player);
+}
+export async function logout() {
+  clearSession();
+  await startSession();
+}

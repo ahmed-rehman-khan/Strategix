@@ -1,0 +1,96 @@
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import current_player
+from app.domain.games.tictactoe import TicTacToe, winner
+from app.infrastructure.db import get_db
+from app.infrastructure.models import Game, Move, Player
+
+router = APIRouter(prefix="/history", tags=["history"])
+
+
+class MoveIn(BaseModel):
+    cell: int = Field(ge=0, le=8)
+    by: Literal["human", "ai"]
+    value: float | None = None
+    reason: str | None = Field(default=None, max_length=20)
+    nodes: int = Field(default=0, ge=0)
+    time_ms: float = Field(default=0, ge=0)
+    scores: dict[str, float] | None = None
+
+
+class RecordIn(BaseModel):
+    agent: Literal["search", "reflex", "learner"]
+    label: str = Field(max_length=60)
+    human_mark: Literal[1, 2]
+    moves: list[MoveIn] = Field(min_length=1, max_length=9)
+
+
+class SummaryOut(BaseModel):
+    id: str
+    created_at: datetime
+    agent: str
+    label: str
+    human_mark: int
+    result: str
+    moves: int
+
+
+def _summary(g: Game) -> SummaryOut:
+    return SummaryOut(id=g.id, created_at=g.created_at, agent=g.agent, label=g.label,
+                      human_mark=g.human_mark, result=g.result, moves=len(g.moves))
+
+
+@router.post("/tictactoe", response_model=SummaryOut)
+def record(body: RecordIn, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> SummaryOut:
+    """Store a finished game. The server replays it with the real rules, so it cannot be forged."""
+    game, state = TicTacToe(), TicTacToe().initial_state()
+    human_player = 0 if body.human_mark == 1 else 1
+    for m in body.moves:
+        expected = "human" if game.to_play(state) == human_player else "ai"
+        if m.by != expected or m.cell not in game.legal_moves(state):
+            raise HTTPException(422, "The move list is not a legal game.")
+        state = game.apply(state, m.cell)
+    if not game.is_terminal(state):
+        raise HTTPException(422, "The game is not finished.")
+    w = winner(state.board)
+    result = "draw" if w == 0 else "win" if w == body.human_mark else "loss"
+    stored = Game(player_id=player.id, game="tictactoe", agent=body.agent, label=body.label,
+                  human_mark=body.human_mark, result=result,
+                  moves=[Move(ply=i, **m.model_dump()) for i, m in enumerate(body.moves)])
+    db.add(stored)
+    db.commit()
+    return _summary(stored)
+
+
+@router.get("", response_model=list[SummaryOut])
+def list_games(limit: int = 50, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> list[SummaryOut]:
+    rows = db.scalars(select(Game).where(Game.player_id == player.id).order_by(Game.created_at.desc()).limit(min(limit, 200)))
+    return [_summary(g) for g in rows]
+
+
+@router.get("/stats")
+def stats(player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
+    games = list(db.scalars(select(Game).where(Game.player_id == player.id)))
+    def tally(rows: list[Game]) -> dict[str, int]:
+        return {"games": len(rows), "wins": sum(g.result == "win" for g in rows),
+                "draws": sum(g.result == "draw" for g in rows), "losses": sum(g.result == "loss" for g in rows)}
+    labels = sorted({g.label for g in games})
+    return {**tally(games), "by_agent": [{"label": lb, **tally([g for g in games if g.label == lb])} for lb in labels]}
+
+
+@router.get("/{game_id}")
+def game_detail(game_id: str, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
+    g = db.get(Game, game_id)
+    if g is None or g.player_id != player.id:
+        raise HTTPException(404, "Game not found.")
+    return {
+        **_summary(g).model_dump(mode="json"),
+        "moves": [{"ply": m.ply, "by": m.by, "cell": m.cell, "value": m.value, "reason": m.reason,
+                   "nodes": m.nodes, "time_ms": m.time_ms, "scores": m.scores} for m in g.moves],
+    }

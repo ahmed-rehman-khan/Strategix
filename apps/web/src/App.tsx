@@ -1,4 +1,8 @@
 import { useEffect, useState } from "react";
+import History from "./pages/History";
+import AuthDialog from "./components/AuthDialog";
+import { logout, startSession } from "./api";
+import { usePlayer } from "./session";
 import Home from "./pages/Home";
 import TicTacToe from "./pages/TicTacToe";
 import Inspector from "./pages/Inspector";
@@ -29,6 +33,9 @@ export default function App() {
   const status = useApiStatus();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { s: settings } = useSettings();
+  const player = usePlayer();
+  const [authOpen, setAuthOpen] = useState(false);
+  useEffect(() => { void startSession().catch(() => undefined); }, []);
 
   return (
     <div className="app">
@@ -46,6 +53,7 @@ export default function App() {
           <a className="item" href="#/" aria-current={route === "/" || route === "/tictactoe" ? "page" : undefined}>
             <Icon name="play" />Games
           </a>
+          <a className="item" href="#/history" aria-current={route === "/history" ? "page" : undefined}><Icon name="clock" />History</a>
           {settings.presenter && (
             <>
               <p className="grp">Present</p>
@@ -60,6 +68,13 @@ export default function App() {
           ))}
         </nav>
         <div className="side-foot">
+          <div className="foot-card player">
+            <span className="avatar" aria-hidden="true">{player ? player.display_name[0].toUpperCase() : "?"}</span>
+            <div>
+              <b>{player?.display_name ?? "Starting…"}</b>
+              <span>{player ? (player.is_guest ? "Guest" : player.email) : ""}</span>
+            </div>
+          </div>
           <div className={`foot-card engine ${status.state}`} role="status">
             <i className="dot" />
             <div>
@@ -67,12 +82,18 @@ export default function App() {
               {status.state === "online" && <span>{status.latencyMs} ms · v{status.version}</span>}
             </div>
           </div>
+          {player && (
+            <button className="btn wide" onClick={() => (player.is_guest ? setAuthOpen(true) : void logout())}>
+              <Icon name="user" />{player.is_guest ? "Create account or sign in" : "Sign out"}
+            </button>
+          )}
           <button className="btn wide" onClick={() => setSettingsOpen(true)}>
             <Icon name="sliders" />Settings
           </button>
         </div>
       </aside>
-      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/inspector" ? <Inspector /> : <Home />}</main>
+      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : <Home />}</main>
+      <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );

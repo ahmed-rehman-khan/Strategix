@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
-import { tttMove, type Agent, type Level, type MoveResult, type Version } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { recordGame, tttMove, type Agent, type Level, type MoveLog, type MoveResult, type Version } from "../api";
+import { Mark } from "../components/Mark";
 import { addDecision } from "../decisions";
 import { REASONS } from "../reasons";
 import { Seg } from "../components/Seg";
@@ -33,18 +34,6 @@ function findWinner(b: number[]) {
   return null;
 }
 
-function Mark({ mark, mine }: { mark: number; mine: boolean }) {
-  return (
-    <svg className={`mark ${mine ? "h" : "a"}`} viewBox="0 0 100 100" aria-hidden="true">
-      {mark === 1 ? (
-        <><path d="M24 24 76 76" pathLength={1} /><path d="M76 24 24 76" pathLength={1} /></>
-      ) : (
-        <circle cx="50" cy="50" r="27" pathLength={1} />
-      )}
-    </svg>
-  );
-}
-
 export default function TicTacToe() {
   const [board, setBoard] = useState<number[]>(EMPTY);
   const [human, setHuman] = useState<1 | 2>(1);
@@ -56,13 +45,23 @@ export default function TicTacToe() {
   const [hint, setHint] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [dismissed, setDismissed] = useState(false);
+  const [moves, setMoves] = useState<MoveLog[]>([]);
   const gen = useRef(0);
+  const recorded = useRef(false);
   const { s: settings } = useSettings();
 
   const ai = human === 1 ? 2 : 1;
   const win = findWinner(board);
   const over = !!win || board.every(Boolean);
   const humanTurn = (board.filter((v) => v === 1).length === board.filter((v) => v === 2).length ? 1 : 2) === human;
+
+  const label = agent === "search" ? `Search AI · ${level}` : agent === "learner" ? `Learning AI · ${version}` : "Reflex AI";
+
+  useEffect(() => {
+    if (!over || recorded.current || moves.length === 0) return;
+    recorded.current = true;
+    recordGame({ agent, label, human_mark: human, moves }).catch(() => { recorded.current = false; });
+  }, [over, moves]);
 
   async function aiTurn(b: number[], aiMark: number) {
     const id = ++gen.current;
@@ -72,10 +71,11 @@ export default function TicTacToe() {
       if (id !== gen.current) return;
       setInfo(res);
       addDecision({
-        agent: agent === "search" ? `Search AI · ${level}` : agent === "learner" ? `Learning AI · ${version}` : "Reflex AI",
+        agent: label,
         board: b, aiMark, result: res,
       });
       setBoard(b.map((v, i) => (i === res.move ? aiMark : v)));
+      setMoves((m) => [...m, { cell: res.move, by: "ai", value: res.value, reason: res.reason, nodes: res.nodes, time_ms: res.time_ms, scores: res.scores }]);
     } catch {
       if (id === gen.current) setError(ERROR);
     } finally {
@@ -86,6 +86,7 @@ export default function TicTacToe() {
   function newGame(mark: 1 | 2 = human) {
     gen.current++;
     setBoard(EMPTY); setInfo(null); setHint(null); setError(""); setDismissed(false); setBusy(false);
+    setMoves([]); recorded.current = false;
     if (mark === 2) void aiTurn(EMPTY, 1);
   }
 
@@ -93,6 +94,7 @@ export default function TicTacToe() {
     if (busy || over || board[i] || !humanTurn) return;
     const next = board.map((v, k) => (k === i ? human : v));
     setBoard(next); setHint(null); setDismissed(false);
+    setMoves((m) => [...m, { cell: i, by: "human" }]);
     if (!findWinner(next) && next.some((v) => !v)) void aiTurn(next, ai);
   }
 
