@@ -41,11 +41,17 @@ def test_rejects_forged_games() -> None:
 
 def test_guest_upgrades_to_account_and_keeps_games() -> None:
     h = guest()
-    client.post("/history/tictactoe", json={"agent": "reflex", "label": "Reflex AI", "human_mark": 1, "moves": WIN}, headers=h)
-    creds = {"email": "Ada@Example.com", "password": "correct horse"}
-    up = client.post("/auth/register", json=creds, headers=h).json()
-    assert up["player"]["is_guest"] is False and up["player"]["email"] == "ada@example.com"
-    assert client.post("/auth/register", json=creds, headers=guest()).status_code == 409  # email taken
-    token = client.post("/auth/login", json=creds).json()["token"]
-    assert len(client.get("/history", headers={"Authorization": f"Bearer {token}"}).json()) == 1
-    assert client.post("/auth/login", json={**creds, "password": "wrong password"}).status_code == 401
+    body = {"agent": "reflex", "label": "Reflex AI", "human_mark": 1, "moves": WIN}
+    client.post("/history/tictactoe", json=body, headers=h)
+    reg = {"username": "Ada_L", "email": "Ada@Example.com", "password": "correct horse"}
+    up = client.post("/auth/register", json=reg, headers=h).json()
+    assert up["player"]["is_guest"] is False and up["player"]["display_name"] == "Ada_L"
+    other = {**reg, "email": "other@example.com", "username": "ada_l"}
+    assert client.post("/auth/register", json=other, headers=guest()).status_code == 409  # username taken, any case
+    assert client.post("/auth/register", json={**reg, "username": "ada2"}, headers=guest()).status_code == 409  # email taken
+    reserved = {**reg, "username": "Guest_9", "email": "g@example.com"}
+    assert client.post("/auth/register", json=reserved, headers=guest()).status_code == 422
+    for who in ("ada@example.com", "ada_l"):
+        token = client.post("/auth/login", json={"identifier": who, "password": "correct horse"}).json()["token"]
+        assert len(client.get("/history", headers={"Authorization": f"Bearer {token}"}).json()) == 1
+    assert client.post("/auth/login", json={"identifier": "ada_l", "password": "wrong password"}).status_code == 401

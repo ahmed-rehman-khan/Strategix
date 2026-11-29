@@ -54,7 +54,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(typeof body?.detail === "string" ? body.detail : `HTTP ${res.status}`);
+  }
   return res.json();
 }
 
@@ -101,12 +104,12 @@ export async function startSession() {
   const r = await request<AuthOut>("/auth/guest", { method: "POST" });
   setSession(r.token, r.player);
 }
-export async function register(email: string, password: string) {
-  const r = await request<AuthOut>("/auth/register", post({ email, password }));
+export async function register(username: string, email: string, password: string) {
+  const r = await request<AuthOut>("/auth/register", post({ username, email, password }));
   setSession(r.token, r.player);
 }
-export async function login(email: string, password: string) {
-  const r = await request<AuthOut>("/auth/login", post({ email, password }));
+export async function login(identifier: string, password: string) {
+  const r = await request<AuthOut>("/auth/login", post({ identifier, password }));
   setSession(r.token, r.player);
 }
 export async function logout() {

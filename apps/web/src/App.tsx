@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import History from "./pages/History";
 import AuthDialog from "./components/AuthDialog";
 import { logout, startSession } from "./api";
@@ -35,6 +35,16 @@ export default function App() {
   const { s: settings } = useSettings();
   const player = usePlayer();
   const [authOpen, setAuthOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const footRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const away = (e: MouseEvent) => { if (!footRef.current?.contains(e.target as Node)) setMenuOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
+  }, [menuOpen]);
   useEffect(() => { void startSession().catch(() => undefined); }, []);
 
   return (
@@ -67,28 +77,26 @@ export default function App() {
             </span>
           ))}
         </nav>
-        <div className="side-foot">
-          <div className="foot-card player">
-            <span className="avatar" aria-hidden="true">{player ? player.display_name[0].toUpperCase() : "?"}</span>
-            <div>
-              <b>{player?.display_name ?? "Starting…"}</b>
-              <span>{player ? (player.is_guest ? "Guest" : player.email) : ""}</span>
+        <div className="side-foot" ref={footRef}>
+          {menuOpen && (
+            <div className="menu" role="menu">
+              {player && <p className="who-line">{player.email ?? "Guest profile on this device"}</p>}
+              <button role="menuitem" onClick={() => { setMenuOpen(false); setSettingsOpen(true); }}><Icon name="sliders" />Settings</button>
+              {player && (
+                <button role="menuitem" onClick={() => { setMenuOpen(false); if (player.is_guest) setAuthOpen(true); else void logout(); }}>
+                  <Icon name="user" />{player.is_guest ? "Create account or sign in" : "Sign out"}
+                </button>
+              )}
             </div>
-          </div>
-          <div className={`foot-card engine ${status.state}`} role="status">
-            <i className="dot" />
-            <div>
-              <b>{status.state === "online" ? "Engine online" : status.state === "offline" ? "Engine offline" : "Connecting…"}</b>
-              {status.state === "online" && <span>{status.latencyMs} ms · v{status.version}</span>}
-            </div>
-          </div>
-          {player && (
-            <button className="btn wide" onClick={() => (player.is_guest ? setAuthOpen(true) : void logout())}>
-              <Icon name="user" />{player.is_guest ? "Create account or sign in" : "Sign out"}
-            </button>
           )}
-          <button className="btn wide" onClick={() => setSettingsOpen(true)}>
-            <Icon name="sliders" />Settings
+          <div className={`status engine ${status.state}`} role="status">
+            <i className="dot" />
+            {status.state === "online" ? `Engine online · ${status.latencyMs} ms` : status.state === "offline" ? "Engine offline" : "Connecting…"}
+          </div>
+          <button className="profile" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
+            <span className="avatar" aria-hidden="true">{player ? player.display_name[0].toUpperCase() : "?"}</span>
+            <span className="who"><b>{player?.display_name ?? "Starting…"}</b><small>{player ? (player.is_guest ? "Guest" : "Account") : ""}</small></span>
+            <Icon name="chevron" />
           </button>
         </div>
       </aside>
