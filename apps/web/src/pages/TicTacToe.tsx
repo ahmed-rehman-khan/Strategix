@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
 import { tttMove, type Algo, type Level, type MoveResult } from "../api";
+import AiMind from "../components/AiMind";
+import { Seg } from "../components/Seg";
+import { useSettings } from "../settings";
 
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const LEVELS: { id: Level; label: string }[] = [
@@ -26,18 +29,6 @@ function Mark({ mark, mine }: { mark: number; mine: boolean }) {
   );
 }
 
-function Seg<T extends string | number>(p: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
-  return (
-    <div className="seg" role="radiogroup" aria-label={p.label}>
-      {p.options.map((o) => (
-        <button key={o.id} role="radio" aria-checked={p.value === o.id} className={p.value === o.id ? "on" : ""} onClick={() => p.onChange(o.id)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function verdict(i: Info) {
   if (i.value > 0) return "It has found a forced win.";
   if (i.value < 0) return "It sees it is losing with best play.";
@@ -56,6 +47,7 @@ export default function TicTacToe() {
   const [error, setError] = useState("");
   const [dismissed, setDismissed] = useState(false);
   const gen = useRef(0);
+  const { s: settings } = useSettings();
 
   const ai = human === 1 ? 2 : 1;
   const win = findWinner(board);
@@ -107,6 +99,7 @@ export default function TicTacToe() {
       <h1>Tic-Tac-Toe</h1>
       <p className="sub" aria-live="polite">{status}</p>
       <div className="play">
+        <div className="stage">
         <div className="board" role="grid" aria-label="Tic-Tac-Toe board">
           {board.map((v, i) => {
             const score = showEval && !v ? info?.scores[i] : undefined;
@@ -123,6 +116,7 @@ export default function TicTacToe() {
               </button>
             );
           })}
+        </div>
         </div>
 
         <div className="side-cards">
@@ -143,11 +137,12 @@ export default function TicTacToe() {
             )}
           </section>
 
+          {settings.aiPanel && (
           <section className="card">
-            <h2>How the AI thinks</h2>
-            <h3>Search method</h3>
+            <h2>AI mind</h2>
             <Seg label="Search method" value={algo} options={[{ id: "alphabeta", label: "Alpha-beta" }, { id: "minimax", label: "Plain minimax" }]} onChange={setAlgo} />
-            {info ? (
+            <AiMind info={info} />
+            {info && (
               <>
                 <dl className="stats">
                   <div><dt>Positions searched</dt><dd>{info.nodes.toLocaleString()}</dd></div>
@@ -159,10 +154,9 @@ export default function TicTacToe() {
                   Show how it rated the cells it passed on
                 </label>
               </>
-            ) : (
-              <p className="note">Make a move and the AI will show how it chose its reply.</p>
             )}
           </section>
+          )}
         </div>
       </div>
 
