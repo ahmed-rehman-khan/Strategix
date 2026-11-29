@@ -43,7 +43,7 @@ def test_alpha_beta_matches_minimax_with_fewer_nodes() -> None:
 
 def test_api_returns_legal_cell() -> None:
     board = [1, 0, 0, 0, 0, 0, 0, 0, 0]
-    res = client.post("/games/tictactoe/move", json={"board": board, "level": "master"})
+    res = client.post("/games/tictactoe/move", json={"board": board, "level": "hard"})
     assert res.status_code == 200
     assert board[res.json()["move"]] == 0
 

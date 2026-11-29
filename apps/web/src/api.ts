@@ -1,8 +1,9 @@
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
-export type Level = "beginner" | "easy" | "medium" | "hard" | "master";
+export type Level = "easy" | "medium" | "hard";
 export type Agent = "search" | "reflex" | "learner";
 export type Version = "v1" | "v2" | "v3";
+export type Metric = "win_vs_random" | "loss_vs_perfect";
 
 export interface MoveOptions { agent?: Agent; level?: Level; version?: Version }
 
@@ -15,9 +16,35 @@ export interface MoveResult {
   reason: string;
 }
 
-export interface ModelsInfo {
-  versions: { id: string; episodes: number; win_vs_random: number; draw_vs_random: number; loss_vs_random: number; loss_vs_perfect: number }[];
-  curve: { episodes: number; win_vs_random: number; loss_vs_perfect: number }[];
+export interface Regression {
+  metric: Metric;
+  degree: number;
+  r2: number;
+  loo_rmse: number;
+  x: number[];
+  y: number[];
+  fit: { x: number; y: number }[];
+  table: { degree: number; r2: number; loo_rmse: number }[];
+  best_degree: number;
+}
+
+export interface Compare {
+  minimax: { nodes: number; ms: number };
+  alphabeta: { nodes: number; ms: number };
+  same_value: boolean;
+  pruned: number;
+}
+
+export interface BenchRow {
+  id: string;
+  label: string;
+  family: string;
+  win_vs_random: number;
+  draw_vs_random: number;
+  loss_vs_random: number;
+  loss_vs_perfect: number;
+  avg_nodes: number;
+  avg_ms: number;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -26,11 +53,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
-export const tttMove = (board: number[], opts: MoveOptions = {}) =>
-  request<MoveResult>("/games/tictactoe/move", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ board, ...opts }),
-  });
+const post = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
 
-export const fetchModels = () => request<ModelsInfo>("/games/tictactoe/models");
+export const tttMove = (board: number[], opts: MoveOptions = {}) =>
+  request<MoveResult>("/games/tictactoe/move", post({ board, ...opts }));
+export const fetchRegression = (degree: number, metric: Metric) =>
+  request<Regression>(`/games/tictactoe/models/regression?degree=${degree}&metric=${metric}`);
+export const compareSearch = (board: number[]) => request<Compare>("/games/tictactoe/compare", post({ board }));
+export const fetchBenchmark = () => request<BenchRow[]>("/games/tictactoe/benchmark");

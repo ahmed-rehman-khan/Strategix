@@ -7,15 +7,12 @@ import { useSettings } from "../settings";
 
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const LEVELS: { id: Level; label: string }[] = [
-  { id: "beginner", label: "Beginner" }, { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" },
-  { id: "hard", label: "Hard" }, { id: "master", label: "Master" },
+  { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" },
 ];
 const NOTES: Record<Level, string> = {
-  beginner: "Looks one move ahead and plays at random most of the time.",
-  easy: "Sees immediate wins and threats, but often plays a random move.",
-  medium: "Looks three moves ahead and slips up now and then.",
-  hard: "Looks four moves ahead and rarely makes a mistake.",
-  master: "Searches the whole game and never makes a mistake.",
+  easy: "Sees an immediate win but not a threat, and plays a random move half the time. Beatable.",
+  medium: "Looks three moves ahead and slips up now and then. A fair game.",
+  hard: "Searches the whole game and never makes a mistake. The best you can do is draw.",
 };
 const AGENTS: { id: Agent; label: string }[] = [
   { id: "search", label: "Search AI" }, { id: "learner", label: "Learning AI" }, { id: "reflex", label: "Reflex AI" },
@@ -51,7 +48,7 @@ function Mark({ mark, mine }: { mark: number; mine: boolean }) {
 export default function TicTacToe() {
   const [board, setBoard] = useState<number[]>(EMPTY);
   const [human, setHuman] = useState<1 | 2>(1);
-  const [level, setLevel] = useState<Level>("hard");
+  const [level, setLevel] = useState<Level>("medium");
   const [agent, setAgent] = useState<Agent>("search");
   const [version, setVersion] = useState<Version>("v3");
   const [busy, setBusy] = useState(false);
@@ -102,7 +99,7 @@ export default function TicTacToe() {
   async function getHint() {
     if (busy || over || !humanTurn) return;
     setBusy(true); setError("");
-    try { setHint((await tttMove(board, { agent: "search", level: "master" })).move); }
+    try { setHint((await tttMove(board, { agent: "search", level: "hard" })).move); }
     catch { setError(ERROR); }
     finally { setBusy(false); }
   }

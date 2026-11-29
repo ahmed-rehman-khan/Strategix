@@ -90,7 +90,7 @@ def main() -> None:
     args = ap.parse_args()
     version_eps = [int(x) for x in args.versions.split(",")]
     total = max(version_eps)
-    marks = sorted(set(version_eps) | {1000, 2500, 10000, 20000, 40000, 70000})
+    marks = sorted(set(version_eps) | {500, 1000, 1500, 2500, 4000, 7000, 10000, 15000, 20000, 30000, 40000, 55000, 70000, 85000})
     marks = [m for m in marks if m <= total]
     rng, table = random.Random(args.seed), {}
     curve, versions, done, t0 = [], {}, 0, time.time()

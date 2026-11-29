@@ -153,3 +153,13 @@ h3 { font-size: .85rem; font-weight: 600; color: var(--muted); margin: 1rem 0 .4
 .mini { display: grid; grid-template-columns: repeat(3, 34px); grid-auto-rows: 34px; gap: 3px; flex: none; }
 .mini span { display: grid; place-items: center; border-radius: 6px; background: var(--bg); font: 600 .72rem var(--mono); color: var(--muted); }
 .mini .x { color: var(--human); } .mini .o { color: var(--ai); } .mini .pick { outline: 2px solid var(--accent); }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+.kpi { padding: 14px 16px; border-radius: 14px; background: var(--panel-2); } .kpi b { display: block; font: 700 1.4rem var(--mono); } .kpi span { color: var(--muted); font-size: .8rem; }
+.scroll { overflow-x: auto; }
+.tbl td.name { font-family: var(--display); font-weight: 600; white-space: nowrap; } .tbl tr.best td { color: var(--accent); font-weight: 700; }
+.bar { display: inline-block; width: 64px; height: 6px; margin-right: .5rem; border-radius: 3px; background: var(--bg); vertical-align: middle; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--accent); }
+.chart .pt { fill: var(--text); }
+.insight { margin: .75rem 0 0; font-size: .9rem; }
+.cmp { display: flex; flex-direction: column; gap: 10px; margin-top: 1rem; } .cmp > div { display: grid; grid-template-columns: 110px 1fr 90px; align-items: center; gap: 10px; font-size: .85rem; } .cmp > div > span:last-child { font-family: var(--mono); text-align: right; }
+.track { height: 10px; border-radius: 5px; background: var(--bg); overflow: hidden; } .track i { display: block; height: 100%; background: var(--accent); } .track.dim i { background: var(--muted); }

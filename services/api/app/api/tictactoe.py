@@ -1,8 +1,12 @@
+import json
+import math
+from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.domain.analysis.regression import fit_report
 from app.domain.agents.minimax import MinimaxAgent
 from app.domain.agents.qlearning import QAgent, load_model
 from app.domain.agents.ttt_reflex import ReflexAgent
@@ -10,21 +14,20 @@ from app.domain.games.tictactoe import TicTacToe, TTTState, winner
 
 router = APIRouter(prefix="/games/tictactoe", tags=["tic-tac-toe"])
 
-Level = Literal["beginner", "easy", "medium", "hard", "master"]
+MODELS = Path(__file__).resolve().parents[1] / "models"
+Level = Literal["easy", "medium", "hard"]
 # depth = how far the search AI looks ahead; epsilon = chance it plays a random move on purpose.
 LEVELS: dict[str, dict[str, float | int | None]] = {
-    "beginner": {"depth": 1, "epsilon": 0.7},
-    "easy": {"depth": 2, "epsilon": 0.4},
-    "medium": {"depth": 3, "epsilon": 0.2},
-    "hard": {"depth": 4, "epsilon": 0.06},
-    "master": {"depth": None, "epsilon": 0.0},
+    "easy": {"depth": 1, "epsilon": 0.5},
+    "medium": {"depth": 3, "epsilon": 0.15},
+    "hard": {"depth": None, "epsilon": 0.0},
 }
 
 
 class MoveRequest(BaseModel):
     board: list[int] = Field(min_length=9, max_length=9)
     agent: Literal["search", "reflex", "learner"] = "search"
-    level: Level = "master"  # used by the search agent
+    level: Level = "hard"  # used by the search agent
     version: Literal["v1", "v2", "v3"] = "v3"  # used by the learning agent
     algorithm: Literal["minimax", "alphabeta"] = "alphabeta"
 
@@ -36,6 +39,17 @@ class MoveResponse(BaseModel):
     time_ms: float
     scores: dict[int, float]
     reason: str
+
+
+def _parse_state(board: list[int]) -> TTTState:
+    if any(v not in (0, 1, 2) for v in board):
+        raise HTTPException(422, "Board cells must be 0 (empty), 1 (X) or 2 (O).")
+    if board.count(1) - board.count(2) not in (0, 1):
+        raise HTTPException(422, "Board is not a reachable position.")
+    state = TTTState(tuple(board))
+    if TicTacToe().is_terminal(state):
+        raise HTTPException(422, "The game is already over.")
+    return state
 
 
 def _search_reason(state: TTTState, move: int, value: float, slipped: bool) -> str:
@@ -67,13 +81,7 @@ def _respond(agent: Any, move: int, reason: str) -> MoveResponse:
 
 @router.post("/move", response_model=MoveResponse)
 def choose_move(req: MoveRequest) -> MoveResponse:
-    if any(v not in (0, 1, 2) for v in req.board):
-        raise HTTPException(422, "Board cells must be 0 (empty), 1 (X) or 2 (O).")
-    if req.board.count(1) - req.board.count(2) not in (0, 1):
-        raise HTTPException(422, "Board is not a reachable position.")
-    game, state = TicTacToe(), TTTState(tuple(req.board))
-    if game.is_terminal(state):
-        raise HTTPException(422, "The game is already over.")
+    game, state = TicTacToe(), _parse_state(req.board)
 
     if req.agent == "reflex":
         reflex = ReflexAgent()
@@ -101,3 +109,47 @@ def models() -> dict[str, Any]:
         for k, v in m["versions"].items()
     ]
     return {"versions": versions, "curve": m["curve"]}
+
+
+@router.get("/models/regression")
+def regression(
+    degree: int = Query(3, ge=1, le=5),
+    metric: Literal["win_vs_random", "loss_vs_perfect"] = "win_vs_random",
+) -> dict[str, Any]:
+    """Polynomial regression of a learning-curve metric on log10(training games)."""
+    curve = load_model()["curve"]
+    x = [math.log10(p["episodes"]) for p in curve]
+    y = [p[metric] for p in curve]
+    table = [
+        {k: v for k, v in fit_report(x, y, d, grid=0).items() if k != "fit"} for d in range(1, 6)
+    ]
+    best = min(table, key=lambda r: r["loo_rmse"])["degree"]
+    return {"metric": metric, "x": x, "y": y, **fit_report(x, y, degree), "table": table, "best_degree": best}
+
+
+class CompareRequest(BaseModel):
+    board: list[int] = Field(min_length=9, max_length=9)
+
+
+@router.post("/compare")
+def compare(req: CompareRequest) -> dict[str, Any]:
+    """Run plain minimax and alpha-beta on the same position and report the work each did."""
+    state = _parse_state(req.board)
+    if req.board.count(0) == 9:
+        raise HTTPException(422, "Make at least one move first; the empty board is too large for plain minimax.")
+    game, out = TicTacToe(), {}
+    for name, pruning in (("minimax", False), ("alphabeta", True)):
+        agent: MinimaxAgent[TTTState, int] = MinimaxAgent(alpha_beta=pruning)
+        agent.choose_move(game, state)
+        out[name] = {"nodes": agent.nodes, "ms": round(agent.elapsed_ms, 2), "value": agent.value}
+    return {
+        **out,
+        "same_value": out["minimax"]["value"] == out["alphabeta"]["value"],
+        "pruned": round(1 - out["alphabeta"]["nodes"] / out["minimax"]["nodes"], 4),
+    }
+
+
+@router.get("/benchmark")
+def benchmark() -> list[dict[str, Any]]:
+    """Pre-computed results of every agent against random and perfect play."""
+    return json.loads((MODELS / "tictactoe_benchmark.json").read_text())  # type: ignore[no-any-return]
