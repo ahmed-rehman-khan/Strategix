@@ -1,0 +1,10 @@
+{
+	email {$ACME_EMAIL}
+	auto_https disable_redirects
+	acme_dns duckdns {$DUCKDNS_TOKEN}
+}
+
+{$API_DOMAIN}:8443 {
+	encode zstd gzip
+	reverse_proxy api:8080
+}

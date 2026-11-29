@@ -1,0 +1,63 @@
+name: strategix
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  api:
+    build: ../services/api
+    restart: unless-stopped
+    environment:
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+    cpus: 1.5
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: strategix
+      POSTGRES_DB: strategix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    cpus: 0.5
+    mem_limit: 768m
+    memswap_limit: 768m
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U strategix"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  caddy:
+    build: ./caddy
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:?set DUCKDNS_TOKEN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - api
+    cpus: 0.25
+    mem_limit: 128m
+    memswap_limit: 128m
+    logging: *logging
+
+volumes:
+  pgdata:
+  caddy_data:
