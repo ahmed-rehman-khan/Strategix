@@ -3,7 +3,6 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 export interface Settings {
   theme: "dark" | "light";
   text: "s" | "m" | "l";
-  board: "slate" | "walnut" | "mono";
   motion: "full" | "reduced";
   contrast: boolean;
   aiPanel: boolean;
@@ -13,7 +12,7 @@ const KEY = "settings.v1";
 const SIZES = { s: "15px", m: "16px", l: "18px" };
 
 const defaults = (): Settings => ({
-  theme: "dark", text: "m", board: "slate", contrast: false, aiPanel: true,
+  theme: "dark", text: "m", contrast: false, aiPanel: true,
   motion: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "reduced" : "full",
 });
 
@@ -33,7 +32,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const d = document.documentElement;
     d.dataset.theme = s.theme;
-    d.dataset.board = s.board;
     d.dataset.motion = s.motion;
     d.dataset.contrast = String(s.contrast);
     d.style.fontSize = SIZES[s.text];

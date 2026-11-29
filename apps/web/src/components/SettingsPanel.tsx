@@ -29,8 +29,6 @@ export default function SettingsPanel({ open, onClose }: { open: boolean; onClos
         <Seg label="Theme" value={s.theme} onChange={(v) => set("theme", v)} options={[{ id: "dark", label: "Dark" }, { id: "light", label: "Light" }]} />
         <h3>Text size</h3>
         <Seg label="Text size" value={s.text} onChange={(v) => set("text", v)} options={[{ id: "s", label: "Small" }, { id: "m", label: "Default" }, { id: "l", label: "Large" }]} />
-        <h3>Board style</h3>
-        <Seg label="Board style" value={s.board} onChange={(v) => set("board", v)} options={[{ id: "slate", label: "Forest" }, { id: "walnut", label: "Walnut" }, { id: "mono", label: "Mono" }]} />
         <h3>Comfort</h3>
         <Toggle label="Reduce motion" hint="Turns off piece and drawing animations" on={s.motion === "reduced"} onChange={(v) => set("motion", v ? "reduced" : "full")} />
         <Toggle label="High contrast" hint="Stronger text and border contrast" on={s.contrast} onChange={(v) => set("contrast", v)} />
