@@ -5,6 +5,7 @@ import { logout, startSession } from "./api";
 import { usePlayer } from "./session";
 import Home from "./pages/Home";
 import TicTacToe from "./pages/TicTacToe";
+import ConnectFour from "./pages/ConnectFour";
 import Inspector from "./pages/Inspector";
 import { useSettings } from "./settings";
 import SettingsPanel from "./components/SettingsPanel";
@@ -60,7 +61,7 @@ export default function App() {
         </a>
         <nav className="nav" aria-label="Main">
           <p className="grp">Play</p>
-          <a className="item" href="#/" aria-current={route === "/" || route === "/tictactoe" ? "page" : undefined}>
+          <a className="item" href="#/" aria-current={["/", "/tictactoe", "/connect4"].includes(route) ? "page" : undefined}>
             <Icon name="play" />Games
           </a>
           <a className="item" href="#/history" aria-current={route === "/history" ? "page" : undefined}><Icon name="clock" />History</a>
@@ -100,7 +101,7 @@ export default function App() {
           </button>
         </div>
       </aside>
-      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : <Home />}</main>
+      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : <Home />}</main>
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>

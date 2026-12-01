@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchGame, fetchHistory, fetchStats, type GameDetail, type GameSummary, type Stats } from "../api";
+import { buildGrid, C4Board } from "../components/C4Board";
 import { Grid } from "../components/Grid";
 import { Mark } from "../components/Mark";
 import { REASONS } from "../reasons";
@@ -31,6 +32,9 @@ function Replay({ id, onBack }: { id: string; onBack: () => void }) {
       <div className="between"><h1>Replay</h1><button className="btn" onClick={onBack}>Back to history</button></div>
       <p className="sub">{g.label} · {RESULT[g.result]} · {new Date(g.created_at).toLocaleString()}</p>
       <div className="play">
+        {g.game === "connect4" ? (
+          <div className="stage"><C4Board grid={buildGrid(g.moves.slice(0, step).map((m) => m.cell))} mine={g.human_mark} /></div>
+        ) : (
         <div className="stage">
           <div className="board" role="img" aria-label="Board at the selected move">
             {board.map((v, i) => (
@@ -38,6 +42,7 @@ function Replay({ id, onBack }: { id: string; onBack: () => void }) {
             ))}
           </div>
         </div>
+        )}
         <div className="side-cards">
           <section className="card">
             <h2>Move {step} of {n}</h2>
@@ -50,10 +55,10 @@ function Replay({ id, onBack }: { id: string; onBack: () => void }) {
           </section>
           <section className="card">
             <h2>{cur ? (cur.by === "ai" ? g.label : "You") : "Start"}</h2>
-            {!cur ? <p className="note">An empty board. X always moves first.</p> : cur.by === "human" ? <p className="note">Your move, cell {cur.cell + 1}.</p> : (
+            {!cur ? <p className="note">An empty board. X always moves first.</p> : cur.by === "human" ? <p className="note">Your move, {g.game === "connect4" ? "column" : "cell"} {cur.cell + 1}.</p> : (
               <>
                 <p className="why">{REASONS[cur.reason ?? "solid"] ?? REASONS.solid}</p>
-                <div className="entry"><Grid board={board.map((v, i) => (i === cur.cell ? 0 : v))} pick={cur.cell} pickMark={board[cur.cell]} scores={cur.scores} />
+                <div className="entry">{g.game === "tictactoe" && <Grid board={board.map((v, i) => (i === cur.cell ? 0 : v))} pick={cur.cell} pickMark={board[cur.cell]} scores={cur.scores} />}
                   <p className="stat">eval {(cur.value ?? 0).toFixed(2)}<br />{cur.nodes ? `${cur.nodes.toLocaleString()} positions · ` : ""}{cur.time_ms} ms</p></div>
               </>
             )}
@@ -96,7 +101,7 @@ export default function History() {
               {games.map((g) => (
                 <li key={g.id} className="entry">
                   <span className={`chip ${g.result}`}>{RESULT[g.result]}</span>
-                  <div><b>{g.label}</b><p className="stat">{new Date(g.created_at).toLocaleString()} · {g.moves} moves</p></div>
+                  <div><b>{g.label}</b><p className="stat">{g.game === "connect4" ? "Connect Four" : "Tic-Tac-Toe"} · {new Date(g.created_at).toLocaleString()} · {g.moves} moves</p></div>
                   <button className="btn" onClick={() => setOpen(g.id)}>Replay</button>
                 </li>
               ))}

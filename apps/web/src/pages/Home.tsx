@@ -59,7 +59,7 @@ function Art({ id }: { id: string }) {
 
 const GAMES = [
   { id: "tictactoe", name: "Tic-Tac-Toe", ready: true, tech: "Minimax, alpha-beta pruning", text: "A solved game, so a perfect opponent exists. Pick a level and watch how it searches." },
-  { id: "connect4", name: "Connect Four", ready: false, tech: "Alpha-beta, MCTS, learned evaluation", text: "Deeper tactics against an engine that learns its own way of judging a position." },
+  { id: "connect4", name: "Connect Four", ready: true, tech: "Alpha-beta, iterative deepening", text: "Deeper tactics against an engine that learns its own way of judging a position." },
   { id: "chess", name: "Chess", ready: false, tech: "Alpha-beta, learned evaluation", text: "A full engine with iterative deepening and an evaluation trained from games." },
 ];
 

@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState } from "react";
+import { c4Move, recordC4, type C4Result, type Level, type MoveLog } from "../api";
+import { buildGrid, C4Board, findFour, ROWS } from "../components/C4Board";
+import { Seg } from "../components/Seg";
+import { REASONS } from "../reasons";
+import { useSettings } from "../settings";
+
+const LEVELS: { id: Level; label: string }[] = [
+  { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" },
+];
+const NOTES: Record<Level, string> = {
+  easy: "Looks two moves ahead and plays a random move about a third of the time.",
+  medium: "Looks four moves ahead and slips up now and then.",
+  hard: "Searches as deep as it can in 1.5 seconds, usually nine or ten moves. Expect a tough game.",
+};
+const ERROR = "The engine did not respond. Check your connection, then retry.";
+
+export default function ConnectFour() {
+  const [log, setLog] = useState<MoveLog[]>([]);
+  const [human, setHuman] = useState<1 | 2>(1);
+  const [level, setLevel] = useState<Level>("medium");
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState<C4Result | null>(null);
+  const [hint, setHint] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [dismissed, setDismissed] = useState(false);
+  const gen = useRef(0);
+  const recorded = useRef(false);
+  const { s: settings } = useSettings();
+
+  const moves = log.map((m) => m.cell);
+  const grid = buildGrid(moves);
+  const four = findFour(grid);
+  const over = !!four || moves.length === 42;
+  const humanTurn = (moves.length % 2 === 0 ? 1 : 2) === human;
+  const label = `Search AI · ${level}`;
+
+  useEffect(() => {
+    if (!over || recorded.current || log.length === 0) return;
+    recorded.current = true;
+    recordC4({ agent: "search", label, human_mark: human, moves: log }).catch(() => { recorded.current = false; });
+  }, [over, log]);
+
+  async function aiTurn(current: MoveLog[]) {
+    const id = ++gen.current;
+    setBusy(true); setError(""); setHint(null);
+    try {
+      const [res] = await Promise.all([c4Move(current.map((m) => m.cell), level), new Promise<void>((r) => setTimeout(r, 300))]);
+      if (id !== gen.current) return;
+      setInfo(res);
+      setLog([...current, { cell: res.move, by: "ai", value: res.value, reason: res.reason, nodes: res.nodes, time_ms: res.time_ms }]);
+    } catch {
+      if (id === gen.current) setError(ERROR);
+    } finally {
+      if (id === gen.current) setBusy(false);
+    }
+  }
+
+  function newGame(mark: 1 | 2 = human) {
+    gen.current++;
+    setLog([]); setInfo(null); setHint(null); setError(""); setDismissed(false); setBusy(false);
+    recorded.current = false;
+    if (mark === 2) void aiTurn([]);
+  }
+
+  function play(c: number) {
+    if (busy || over || !humanTurn || grid[ROWS - 1][c] !== 0) return;
+    const next: MoveLog[] = [...log, { cell: c, by: "human" }];
+    setLog(next); setHint(null); setDismissed(false);
+    if (!findFour(buildGrid(next.map((m) => m.cell))) && next.length < 42) void aiTurn(next);
+  }
+
+  async function getHint() {
+    if (busy || over || !humanTurn) return;
+    setBusy(true); setError("");
+    try { setHint((await c4Move(moves, "hard")).move); }
+    catch { setError(ERROR); }
+    finally { setBusy(false); }
+  }
+
+  const status = over
+    ? four ? (four.mark === human ? "You won" : "The AI won") : "Draw"
+    : busy ? "The AI is thinking…" : humanTurn ? "Your move" : "Waiting for the engine";
+
+  return (
+    <>
+      <h1>Connect Four</h1>
+      <p className="sub" aria-live="polite">{status}</p>
+      <div className="play c4play">
+        <div className="stage">
+          <C4Board grid={grid} mine={human} onColumn={play} disabled={busy || over || !humanTurn} win={four?.cells} hint={hint} />
+        </div>
+        <div className="side-cards">
+          <section className="card">
+            <h2>Opponent</h2>
+            <Seg label="Difficulty" value={level} options={LEVELS} onChange={setLevel} />
+            <p className="note">{NOTES[level]}</p>
+            <h3>You play</h3>
+            <Seg label="Turn order" value={human} options={[{ id: 1, label: "First" }, { id: 2, label: "Second" }]}
+              onChange={(m) => { setHuman(m as 1 | 2); newGame(m as 1 | 2); }} />
+            <div className="row">
+              <button className="btn primary" onClick={() => newGame()}>New game</button>
+              <button className="btn" onClick={getHint} disabled={busy || over || !humanTurn}>Show a hint</button>
+            </div>
+            {error && (
+              <p className="err" role="alert">{error}{" "}
+                {!humanTurn && <button className="link" onClick={() => void aiTurn(log)}>Retry</button>}
+              </p>
+            )}
+          </section>
+          {settings.aiPanel && (
+            <section className="card">
+              <h2>Why the AI chose its move</h2>
+              {info ? (
+                <>
+                  <p className="why">{REASONS[info.reason] ?? REASONS.solid}</p>
+                  <p className="note">Looked {info.depth} moves ahead, searching {info.nodes.toLocaleString()} positions in {info.time_ms} ms.</p>
+                </>
+              ) : <p className="note">Drop a disc and the AI will explain its reply.</p>}
+            </section>
+          )}
+        </div>
+      </div>
+      {over && !dismissed && (
+        <div className="scrim">
+          <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="res">
+            <h2 id="res">{status}</h2>
+            <p className="note">{four ? (four.mark === human ? "Nicely played." : "The engine found the line first.") : "The board is full."}</p>
+            <div className="row">
+              <button className="btn primary" onClick={() => newGame()}>Play again</button>
+              <button className="btn" onClick={() => setDismissed(true)}>Review board</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

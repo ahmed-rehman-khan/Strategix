@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_player
+from app.domain.games.connect4 import ConnectFour
 from app.domain.games.tictactoe import TicTacToe, winner
 from app.infrastructure.db import get_db
 from app.infrastructure.models import Game, Move, Player
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/history", tags=["history"])
 
 
 class MoveIn(BaseModel):
-    cell: int = Field(ge=0, le=8)
+    cell: int = Field(ge=0, le=41)  # a cell (Tic-Tac-Toe) or a column (Connect Four); rules decide legality
     by: Literal["human", "ai"]
     value: float | None = None
     reason: str | None = Field(default=None, max_length=20)
@@ -31,8 +32,16 @@ class RecordIn(BaseModel):
     moves: list[MoveIn] = Field(min_length=1, max_length=9)
 
 
+class RecordC4(BaseModel):
+    agent: Literal["search"]
+    label: str = Field(max_length=60)
+    human_mark: Literal[1, 2]
+    moves: list[MoveIn] = Field(min_length=7, max_length=42)
+
+
 class SummaryOut(BaseModel):
     id: str
+    game: str
     created_at: datetime
     agent: str
     label: str
@@ -42,7 +51,7 @@ class SummaryOut(BaseModel):
 
 
 def _summary(g: Game) -> SummaryOut:
-    return SummaryOut(id=g.id, created_at=g.created_at, agent=g.agent, label=g.label,
+    return SummaryOut(id=g.id, game=g.game, created_at=g.created_at, agent=g.agent, label=g.label,
                       human_mark=g.human_mark, result=g.result, moves=len(g.moves))
 
 
@@ -61,6 +70,27 @@ def record(body: RecordIn, player: Player = Depends(current_player), db: Session
     w = winner(state.board)
     result = "draw" if w == 0 else "win" if w == body.human_mark else "loss"
     stored = Game(player_id=player.id, game="tictactoe", agent=body.agent, label=body.label,
+                  human_mark=body.human_mark, result=result,
+                  moves=[Move(ply=i, **m.model_dump()) for i, m in enumerate(body.moves)])
+    db.add(stored)
+    db.commit()
+    return _summary(stored)
+
+
+@router.post("/connect4", response_model=SummaryOut)
+def record_connect4(body: RecordC4, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> SummaryOut:
+    """Store a finished Connect Four game after replaying it with the real rules."""
+    game, state = ConnectFour(), ConnectFour().initial_state()
+    human_player = 0 if body.human_mark == 1 else 1
+    for m in body.moves:
+        expected = "human" if game.to_play(state) == human_player else "ai"
+        if m.by != expected or m.cell not in game.legal_moves(state):
+            raise HTTPException(422, "The move list is not a legal game.")
+        state = game.apply(state, m.cell)
+    if not game.is_terminal(state):
+        raise HTTPException(422, "The game is not finished.")
+    result = "draw" if not state.won else "win" if (state.moves - 1) % 2 == human_player else "loss"
+    stored = Game(player_id=player.id, game="connect4", agent=body.agent, label=body.label,
                   human_mark=body.human_mark, result=result,
                   moves=[Move(ply=i, **m.model_dump()) for i, m in enumerate(body.moves)])
     db.add(stored)

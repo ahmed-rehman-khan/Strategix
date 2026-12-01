@@ -84,7 +84,7 @@ export interface MoveLog {
   scores?: Record<string, number>;
 }
 export interface StoredMove { ply: number; by: "human" | "ai"; cell: number; value: number | null; reason: string | null; nodes: number; time_ms: number; scores: Record<string, number> | null }
-export interface GameSummary { id: string; created_at: string; agent: string; label: string; human_mark: 1 | 2; result: "win" | "loss" | "draw"; moves: number }
+export interface GameSummary { id: string; game: "tictactoe" | "connect4"; created_at: string; agent: string; label: string; human_mark: 1 | 2; result: "win" | "loss" | "draw"; moves: number }
 export interface GameDetail extends Omit<GameSummary, "moves"> { moves: StoredMove[] }
 interface Tally { games: number; wins: number; draws: number; losses: number }
 export interface Stats extends Tally { by_agent: (Tally & { label: string })[] }
@@ -116,3 +116,8 @@ export async function logout() {
   clearSession();
   await startSession();
 }
+
+export interface C4Result { move: number; value: number; depth: number; nodes: number; time_ms: number; reason: string }
+export const c4Move = (moves: number[], level: Level) => request<C4Result>("/games/connect4/move", post({ moves, level }));
+export const recordC4 = (body: { agent: "search"; label: string; human_mark: 1 | 2; moves: MoveLog[] }) =>
+  request<GameSummary>("/history/connect4", post(body));
