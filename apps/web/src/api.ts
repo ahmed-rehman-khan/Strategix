@@ -121,3 +121,17 @@ export interface C4Result { move: number; value: number; depth: number; nodes: n
 export const c4Move = (moves: number[], level: Level) => request<C4Result>("/games/connect4/move", post({ moves, level }));
 export const recordC4 = (body: { agent: "search"; label: string; human_mark: 1 | 2; moves: MoveLog[] }) =>
   request<GameSummary>("/history/connect4", post(body));
+
+export type Cell = [number, number];
+export type Heuristic = "manhattan" | "euclidean" | "weighted";
+export interface SearchRun { name: string; found: boolean; path: Cell[]; cost: number; expanded: Cell[]; max_frontier: number; ms: number }
+export interface SearchLab { grid: number[][]; start: Cell; goal: Cell; heuristic: Heuristic; results: SearchRun[] }
+export interface CspRun { name: string; solved: boolean; timed_out: boolean; nodes: number; backtracks: number; ms: number }
+export interface CspLab {
+  grid: number[][]; start: Cell; goal: Cell; shortest: number; length: number;
+  ac3: { revisions: number; wipeout: boolean; ms: number };
+  support: number[][]; domain_sizes: { before: number[]; after: number[] };
+  solution: Cell[] | null; runs: CspRun[];
+}
+export const labSearch = (p: { size: number; seed: number; mud: number; heuristic: Heuristic }) => request<SearchLab>("/lab/search", post(p));
+export const labCsp = (p: { size: number; seed: number; slack: number }) => request<CspLab>("/lab/csp", post(p));

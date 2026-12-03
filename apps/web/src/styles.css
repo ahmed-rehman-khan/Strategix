@@ -193,3 +193,13 @@ h3 { font-size: .85rem; font-weight: 600; color: var(--muted); margin: 1rem 0 .4
 .disc.h { background: var(--human); } .disc.a { background: var(--ai); } .disc.win { box-shadow: 0 0 0 3px var(--text); }
 @keyframes drop { from { transform: translateY(calc(var(--drop) * -105%)); } }
 @media (max-width: 860px) { .c4play { grid-template-columns: 1fr; } }
+
+.lab-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.lab-card h2 { margin-bottom: .6rem; } .lab-card .stat { margin: .6rem 0 0; }
+.mz { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: 10px; }
+.ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .9rem; } .ctrl .seg { flex: 0 1 auto; } .ctrl-label { font-size: .85rem; font-weight: 600; color: var(--muted); }
+.note.flush { margin-top: 0; } .check { display: inline-flex; align-items: center; gap: .5rem; font-size: .9rem; }
+.tbl td.ok { color: var(--good); font-weight: 700; } .tbl td.bad { color: var(--bad); font-weight: 700; }
+.k.warn { background: var(--warn); } .k.expl { background: var(--accent); opacity: .5; } .k.path { background: var(--human); } .k.mud { background: var(--human-soft); box-shadow: inset 0 0 0 1px var(--line-strong); } .k.b0 { background: var(--line-strong); }
+.bar-before { fill: var(--line-strong); } .bar-after { fill: var(--accent); }
+@media (max-width: 760px) { .lab-grid { grid-template-columns: 1fr; } }

@@ -8,6 +8,7 @@ from app.api.auth import router as auth_router
 from app.api.connect4 import router as c4_router
 from app.api.health import router as health_router
 from app.api.history import router as history_router
+from app.api.lab import router as lab_router
 from app.infrastructure.db import init_db
 from app.api.tictactoe import router as ttt_router
 
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(c4_router)
     app.include_router(auth_router)
     app.include_router(history_router)
+    app.include_router(lab_router)
     return app
 
 
