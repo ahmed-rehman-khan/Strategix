@@ -9,6 +9,8 @@ interface Props {
   label: string;
   expanded?: Cell[];
   shown?: number;
+  expandedBack?: Cell[];
+  shownBack?: number;
   path?: Cell[] | null;
   dots?: Cell[];
   heat?: number[][];
@@ -43,58 +45,41 @@ export function MazeCanvas(p: Props) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = v > 1 ? col("--maze-mud") : col("--maze-floor");
       rect(r, c);
-      if (v > 1) {  // mud is hatched as well as coloured, so it never depends on colour alone
-        ctx.strokeStyle = col("--maze-mud-line");
-        ctx.lineWidth = Math.max(1, size * 0.1);
-        ctx.beginPath();
-        ctx.moveTo(c * size + size * 0.2, r * size + size * 0.8);
-        ctx.lineTo(c * size + size * 0.8, r * size + size * 0.2);
-        ctx.stroke();
-      }
       if (p.heat) {
         const k = p.heat[r][c];
-        if (k === 0) { ctx.globalAlpha = 0.6; ctx.fillStyle = col("--maze-wall"); rect(r, c); }
-        else { ctx.globalAlpha = 0.2 + 0.6 * (k / peak); ctx.fillStyle = col("--accent"); rect(r, c); }
+        if (k === 0) { ctx.globalAlpha = 0.55; ctx.fillStyle = col("--maze-wall"); rect(r, c); }
+        else { ctx.globalAlpha = 0.18 + 0.6 * (k / peak); ctx.fillStyle = col("--accent"); rect(r, c); }
       }
     }));
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = 0.5;
     ctx.fillStyle = col("--accent");
-    (p.expanded ?? []).slice(0, p.shown ?? 0).forEach(([r, c]) => rect(r, c, size * 0.06));
+    (p.expanded ?? []).slice(0, p.shown ?? 0).forEach(([r, c]) => rect(r, c, size * 0.08));
+    ctx.fillStyle = col("--warn");
+    (p.expandedBack ?? []).slice(0, p.shownBack ?? 0).forEach(([r, c]) => rect(r, c, size * 0.08));
     ctx.globalAlpha = 1;
     if (p.path && p.path.length > 1) {
+      ctx.strokeStyle = col("--human");
+      ctx.lineWidth = Math.max(2, size * 0.34);
       ctx.lineCap = ctx.lineJoin = "round";
       ctx.beginPath();
       p.path.forEach((cell, i) => (i ? ctx.lineTo(...centre(cell)) : ctx.moveTo(...centre(cell))));
-      ctx.strokeStyle = col("--maze-wall");
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = Math.max(3, size * 0.52);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = col("--human");
-      ctx.lineWidth = Math.max(2, size * 0.3);
       ctx.stroke();
     }
     (p.dots ?? []).forEach((cell) => {
       const [x, y] = centre(cell);
       ctx.fillStyle = col("--human");
-      ctx.strokeStyle = col("--maze-wall");
-      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(x, y, size * 0.22, 0, Math.PI * 2);
+      ctx.arc(x, y, size * 0.24, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
     });
     [[p.start, col("--accent")], [p.goal, col("--warn")]].forEach(([cell, color]) => {
       const [x, y] = centre(cell as Cell);
       ctx.fillStyle = color as string;
-      ctx.strokeStyle = col("--maze-floor");
-      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(x, y, size * 0.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
     });
-  }, [p.grid, p.start, p.goal, p.expanded, p.shown, p.path, p.dots, p.heat, s.theme]);
+  }, [p.grid, p.start, p.goal, p.expanded, p.shown, p.expandedBack, p.shownBack, p.path, p.dots, p.heat, s.theme]);
 
   return <canvas ref={ref} className="mz" role="img" aria-label={p.label} />;
 }

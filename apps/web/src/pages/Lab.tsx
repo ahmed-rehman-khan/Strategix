@@ -6,7 +6,7 @@ import { useSettings } from "../settings";
 
 const SPEEDS = [{ id: 0.6, label: "Slow" }, { id: 1.5, label: "Normal" }, { id: 5, label: "Fast" }];
 const HEURISTICS: { id: Heuristic; label: string }[] = [
-  { id: "manhattan", label: "Manhattan" }, { id: "euclidean", label: "Euclidean" }, { id: "weighted", label: "Weighted ×3" },
+  { id: "manhattan", label: "Manhattan" }, { id: "euclidean", label: "Euclidean" }, { id: "weighted", label: "Overestimate ×3" },
 ];
 const FAILED = "Could not reach the engine. Check your connection and try again.";
 const CSP_FRAMES = 500;
@@ -54,7 +54,7 @@ function PathfindingLab({ fs }: { fs: Fullscreen }) {
   const [speed, setSpeed] = useState(1.5);
   const [data, setData] = useState<SearchLab | null>(null);
   const [error, setError] = useState("");
-  const total = data ? Math.max(...data.results.map((r) => r.expanded.length)) + 20 : 0;
+  const total = data ? Math.max(...data.results.map((r) => Math.max(r.expanded.length, r.expanded_back.length))) + 20 : 0;
   const pb = usePlayback(total, speed);
 
   useEffect(() => {
@@ -80,13 +80,13 @@ function PathfindingLab({ fs }: { fs: Fullscreen }) {
             onScrub={(v) => { pb.setPlaying(false); pb.setStep(v); }} />
         </div>
         <div className="ctrl">
-          <span className="ctrl-label">Heuristic (Greedy, A*, IDA*)</span>
+          <span className="ctrl-label">Heuristic (informed searches)</span>
           <Seg label="Heuristic" value={heuristic} options={HEURISTICS} onChange={setHeuristic} />
           <label className="check"><input type="checkbox" checked={mud} onChange={(e) => setMud(e.target.checked)} />Muddy terrain</label>
         </div>
-        {heuristic === "weighted" && <p className="note">Weighted ×3 overestimates the remaining cost, so it is not admissible: A* and IDA* may now return a costlier route than uniform-cost search.</p>}
+        {heuristic === "weighted" && <p className="note">Overestimate ×3 multiplies the estimate by three, so it is not admissible: A*, IDA* and Weighted A* may now return a costlier route than uniform-cost search.</p>}
         <details className="about"><summary>About this lab</summary>
-          <p className="note">Six search algorithms solve the same maze at once. Tinted cells are the cells each one has explored, and the finished route is drawn in sand with a dark outline. Hatched gold cells are mud: entering one costs 5, any other open cell costs 1. Uniform-cost search and Dijkstra's algorithm are the same procedure on a graph like this (both expand the cheapest frontier cell first), so they share one panel.</p>
+          <p className="note">Eight search algorithms solve the same maze at once. Tinted cells are what each one has explored, and the finished route is drawn in sand. Gold cells are mud: entering one costs 5, any other open cell costs 1. Uniform-cost search and Dijkstra's algorithm are the same procedure on a graph like this (both expand the cheapest frontier cell first), so they share one panel. Weighted A* and Bidirectional search are widely used in practice but are not part of the course.</p>
         </details>
       </section>
       {error && <p className="err" role="alert">{error}</p>}
@@ -96,18 +96,19 @@ function PathfindingLab({ fs }: { fs: Fullscreen }) {
           <div className="lab-grid six">
             {data.results.map((r) => {
               const shown = Math.min(Math.floor(pb.step), r.expanded.length);
-              const done = shown >= r.expanded.length;
+              const shownBack = Math.min(Math.floor(pb.step), r.expanded_back.length);
+              const done = shown >= r.expanded.length && shownBack >= r.expanded_back.length;
               return (
                 <section key={r.name} className="card lab-card">
                   <h2>{r.name}</h2>
-                  <MazeCanvas grid={data.grid} start={data.start} goal={data.goal} expanded={r.expanded} shown={shown} path={done ? r.path : null}
+                  <MazeCanvas grid={data.grid} start={data.start} goal={data.goal} expanded={r.expanded} shown={shown} expandedBack={r.expanded_back} shownBack={shownBack} path={done ? r.path : null}
                     label={`${r.name}: ${shown} cells explored${done ? `, route cost ${r.cost}` : ""}`} />
                   <p className="stat">{done ? `${r.nodes.toLocaleString()} expansions · cost ${r.cost}` : `${shown} cells explored…`}</p>
                 </section>
               );
             })}
           </div>
-          <p className="legend"><i className="k a" />Start <i className="k warn" />Goal <i className="k expl" />Explored <i className="k path" />Route <i className="k mud" />Mud (cost 5)</p>
+          <p className="legend"><i className="k a" />Start <i className="k warn" />Goal <i className="k expl" />Explored <i className="k path" />Route <i className="k mud" />Mud (cost 5) <i className="k back" />Explored from the goal</p>
           <section className="card">
             <h2>Results</h2>
             <div className="scroll">
@@ -123,7 +124,7 @@ function PathfindingLab({ fs }: { fs: Fullscreen }) {
                 </tbody>
               </table>
             </div>
-            <p className="note">Breadth-first finds the fewest steps but ignores mud. Depth-first is quick but gives no guarantee. Uniform-cost and A* (admissible heuristic) find the cheapest route, and A* needs fewer expansions. Greedy best-first follows the heuristic alone: fast, but often costlier. IDA* finds the same optimal route as A* with only the current route in memory, but it re-expands cells every iteration, so its expansion count is far higher than the number of distinct cells it explored.</p>
+            <p className="note">Breadth-first finds the fewest steps but ignores mud. Depth-first is quick but gives no guarantee. Uniform-cost, A* (admissible heuristic), IDA* and Bidirectional search all find the cheapest route; A* needs fewer expansions than uniform-cost because the heuristic points it at the goal, and Bidirectional search meets in the middle, so each half searches a smaller area. IDA* keeps only the current route in memory but re-expands cells every iteration, so its expansion count is far above its distinct cells. Greedy best-first follows the heuristic alone: fast, but often costlier. Weighted A* trades some optimality for speed, and its route costs at most twice the optimum.</p>
           </section>
         </>
       )}
@@ -131,28 +132,35 @@ function PathfindingLab({ fs }: { fs: Fullscreen }) {
   );
 }
 
-function replay(trace: number[][], k: number, n: number): (Cell | null)[] {
-  const a: (Cell | null)[] = Array<Cell | null>(n).fill(null);
+function replay(trace: number[][], k: number, n: number) {
+  const cells: (Cell | null)[] = Array<Cell | null>(n).fill(null);
+  let placed = 0, deepest = 0, retreats = 0;
   for (let i = 0; i < k; i++) {
     const [kind, v, r, c] = trace[i];
-    a[v] = kind === 0 ? [r, c] : null;
+    if (kind === 0) {
+      if (!cells[v]) placed++;
+      cells[v] = [r, c];
+      deepest = Math.max(deepest, placed);
+    } else {
+      if (cells[v]) placed--;
+      cells[v] = null;
+      retreats++;
+    }
   }
-  return a;
+  return { cells, placed, deepest, retreats };
 }
 
-function DomainChart({ before, after }: { before: number[]; after: number[] }) {
+function DomainChart({ before, node, after }: { before: number[]; node: number[]; after: number[] }) {
   const W = 520, H = 150, P = 8, B = 22;
   const max = Math.max(...before);
   const bw = (W - 2 * P) / before.length;
   const h = (v: number) => (v / max) * (H - B - 8);
+  const bar = (cls: string, i: number, v: number) => (
+    <rect className={cls} x={P + i * bw + 1} y={H - B - h(v)} width={bw - 2} height={Math.max(h(v), 1)} rx="2" />
+  );
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Candidate cells per step before and after AC-3">
-      {before.map((b, i) => (
-        <g key={i}>
-          <rect className="bar-before" x={P + i * bw + 1} y={H - B - h(b)} width={bw - 2} height={h(b)} rx="2" />
-          <rect className="bar-after" x={P + i * bw + 1} y={H - B - h(after[i])} width={bw - 2} height={Math.max(h(after[i]), 1)} rx="2" />
-        </g>
-      ))}
+    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Candidate cells per step before pruning, after node consistency and after AC-3">
+      {before.map((b, i) => <g key={i}>{bar("bar-before", i, b)}{bar("bar-node", i, node[i])}{bar("bar-after", i, after[i])}</g>)}
       <text className="ax" x={P} y={H - 6}>step 0</text>
       <text className="ax" x={W - P} y={H - 6} textAnchor="end">step {before.length - 1}</text>
     </svg>
@@ -163,7 +171,7 @@ function StrategyCard({ run, data, progress }: { run: CspRun; data: CspLab; prog
   const n = data.length + 1;
   const k = Math.floor(progress * run.trace.length);
   const done = k >= run.trace.length;
-  const a = replay(run.trace, k, n);
+  const { cells: a, placed, deepest, retreats } = replay(run.trace, k, n);
   const prefix: Cell[] = [];
   for (const cell of a) { if (!cell) break; prefix.push(cell); }
   const dots = a.slice(prefix.length).filter((c): c is Cell => c !== null);
@@ -172,10 +180,10 @@ function StrategyCard({ run, data, progress }: { run: CspRun; data: CspLab; prog
     <section className="card lab-card">
       <h2>{run.name}</h2>
       <MazeCanvas grid={data.grid} start={data.start} goal={data.goal} path={prefix} dots={dots}
-        label={`${run.name}: ${a.filter(Boolean).length} of ${n} steps assigned`} />
+        label={`${run.name}: ${placed} of ${n} steps assigned`} />
       <p className="stat">
         {done ? <><b className={run.solved ? "ok" : "bad"}>{result}</b> · {run.nodes.toLocaleString()} nodes · {run.backtracks.toLocaleString()} backtracks{run.truncated ? " · animation cut short" : ""}</>
-          : `${a.filter(Boolean).length}/${n} steps placed · move ${k.toLocaleString()} of ${run.trace.length.toLocaleString()}`}
+          : `${placed}/${n} placed · deepest ${deepest} · ${retreats.toLocaleString()} retreats`}
       </p>
     </section>
   );
@@ -219,7 +227,7 @@ function CspSection({ fs }: { fs: Fullscreen }) {
           <Seg label="Route length" value={slack} onChange={setSlack} options={[0, 1, 2, 3, 4].map((k) => ({ id: k, label: k === 0 ? "Shortest" : `+${2 * k} steps` }))} />
         </div>
         <details className="about"><summary>About this lab</summary>
-          <p className="note"><b>Variables:</b> the cell visited at each step. <b>Domains:</b> every open cell. <b>Constraints:</b> the start and goal are fixed, consecutive cells are neighbours, and no cell is visited twice. The task is a route of exactly the chosen length. Each panel shows one strategy searching live: the sand line is the route built so far, dots are steps placed out of order, and a vanishing step is a backtrack. All four panels finish together so you can compare the counters, not the speed.</p>
+          <p className="note"><b>Variables:</b> the cell visited at each step. <b>Domains:</b> every open cell. <b>Constraints:</b> the start and goal are fixed (unary), consecutive cells are neighbours and no cell repeats (binary). The task is a route of exactly the chosen length. Each panel shows one strategy searching live: the sand line is the route built so far, and when it shrinks the search has hit a dead end and is backtracking. Plain backtracking can retreat a long way, so its route may grow and collapse many times before it completes. All panels finish together, so compare the counters, not the speed.</p>
         </details>
       </section>
       {error && <p className="err" role="alert">{error}</p>}
@@ -237,9 +245,9 @@ function CspSection({ fs }: { fs: Fullscreen }) {
             <section className="card lab-card">
               <h2>AC-3 pruning</h2>
               <p className="why">{after} of {before} candidates remain</p>
-              <DomainChart before={data.domain_sizes.before} after={data.domain_sizes.after} />
-              <p className="legend"><i className="k b0" />Before <i className="k a" />After · one bar per step</p>
-              <p className="stat">{Math.round((1 - after / before) * 100)}% removed in {data.ac3.revisions.toLocaleString()} arc revisions ({data.ac3.ms} ms).</p>
+              <DomainChart before={data.domain_sizes.before} node={data.domain_sizes.node} after={data.domain_sizes.after} />
+              <p className="legend"><i className="k b0" />Before <i className="k nc" />Node consistency <i className="k a" />AC-3 · one bar per step</p>
+              <p className="stat">Node consistency (step parity) keeps {data.domain_sizes.node.reduce((x, y) => x + y, 0)} of {before}; AC-3 then reduces that to {after} in {data.ac3.revisions.toLocaleString()} arc revisions ({data.ac3.ms} ms).</p>
               {!data.solution && <p className="err">{data.runs.every((r) => !r.timed_out) ? `No route of exactly ${data.length} steps exists in this maze.` : "No route found within the search limit."}</p>}
             </section>
           </div>
@@ -258,7 +266,7 @@ function CspSection({ fs }: { fs: Fullscreen }) {
                 </tbody>
               </table>
             </div>
-            <p className="note">Plain backtracking assigns steps in order and retreats when stuck. MRV picks the step with the fewest candidates first. Running AC-3 first removes impossible cells up front. MAC runs AC-3 again after every assignment and combines it with MRV: whole stretches of the route snap into place at once, and it usually finishes with almost no backtracking.</p>
+            <p className="note">Plain backtracking assigns steps in order and undoes the last choice at every dead end. Preprocessing with AC-3 (after node consistency) removes cells that can never be part of a route, so the same search has far fewer dead ends. Running AC-3 again after every assignment is constraint propagation inside the search: whole stretches of the route snap into place at once and it rarely backtracks.</p>
           </section>
         </>
       )}

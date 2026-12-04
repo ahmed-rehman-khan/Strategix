@@ -3,7 +3,7 @@ import math
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.domain.lab.maze import Cell, Maze
 
@@ -18,6 +18,7 @@ class SearchResult:
     max_frontier: int  # peak frontier size, or the deepest stack for IDA*
     ms: float
     nodes: int = 0  # total expansions; IDA* re-expands cells on every iteration
+    expanded_back: list[Cell] = field(default_factory=list)  # bidirectional search: cells expanded from the goal
 
 
 Heuristic = Callable[[Cell, Cell], float]
@@ -77,10 +78,10 @@ def dfs(maze: Maze) -> SearchResult:
     return _finish("Depth-first", maze, parent, expanded, peak, t0, False)
 
 
-def _best_first(name: str, maze: Maze, h: Heuristic | None) -> SearchResult:
-    """Uniform-cost search (Dijkstra) when h is None, otherwise A* with f = g + h."""
+def _best_first(name: str, maze: Maze, h: Heuristic | None, weight: float = 1.0) -> SearchResult:
+    """Uniform-cost search (Dijkstra) when h is None, A* with f = g + h, or weighted A* with f = g + w*h."""
     t0 = time.perf_counter()
-    est: Callable[[Cell], float] = (lambda c: h(c, maze.goal)) if h else (lambda c: 0)
+    est: Callable[[Cell], float] = (lambda c: weight * h(c, maze.goal)) if h else (lambda c: 0)
     best = {maze.start: 0}
     parent: dict[Cell, Cell | None] = {maze.start: None}
     heap, tie, expanded, peak = [(est(maze.start), 0, 0, maze.start)], 0, [], 1
@@ -183,7 +184,60 @@ def ida_star(maze: Maze, h: Heuristic, node_cap: int = 400_000) -> SearchResult:
     return SearchResult("IDA*", found, route, cost, expanded, stats["peak"], round((time.perf_counter() - t0) * 1000, 3), stats["nodes"])
 
 
+def bidirectional(maze: Maze) -> SearchResult:
+    """Bidirectional Dijkstra: two cheapest-first searches, from the start and from the goal, until they meet.
+
+    It stops when the two cheapest frontier costs add up to at least the best route found so far.
+    """
+    t0, start, goal = time.perf_counter(), maze.start, maze.goal
+    dist = ({start: 0}, {goal: 0})  # forward and backward distances
+    parent: tuple[dict[Cell, Cell | None], dict[Cell, Cell | None]] = ({start: None}, {goal: None})
+    heaps = ([(0, 0, start)], [(0, 0, goal)])
+    done: tuple[set[Cell], set[Cell]] = (set(), set())
+    expanded: tuple[list[Cell], list[Cell]] = ([], [])
+    state: dict[str, object] = {"best": math.inf, "meet": None, "tie": 0}
+    peak = 2
+
+    def settle(side: int) -> None:
+        other = 1 - side
+        g, _, cell = heapq.heappop(heaps[side])
+        if cell in done[side] or g > dist[side][cell]:
+            return
+        done[side].add(cell)
+        expanded[side].append(cell)
+        for nb in maze.neighbours(cell):
+            ng = g + (maze.cost(nb) if side == 0 else maze.cost(cell))  # the cost of entering a cell is paid going forward
+            if ng < dist[side].get(nb, math.inf):
+                dist[side][nb] = ng
+                parent[side][nb] = cell
+                state["tie"] = int(state["tie"]) + 1  # type: ignore[call-overload]
+                heapq.heappush(heaps[side], (ng, int(state["tie"]), nb))  # type: ignore[call-overload]
+                if nb in dist[other] and ng + dist[other][nb] < state["best"]:  # type: ignore[operator]
+                    state["best"], state["meet"] = ng + dist[other][nb], nb
+
+    while heaps[0] and heaps[1] and heaps[0][0][0] + heaps[1][0][0] < state["best"]:  # type: ignore[operator]
+        settle(0)
+        if heaps[1]:
+            settle(1)
+        peak = max(peak, len(heaps[0]) + len(heaps[1]))
+    meet = state["meet"]
+    path: list[Cell] = []
+    if meet is not None:
+        node: Cell | None = meet  # type: ignore[assignment]
+        while node is not None:
+            path.append(node)
+            node = parent[0][node]
+        path.reverse()
+        node = parent[1][meet]  # type: ignore[index]
+        while node is not None:
+            path.append(node)
+            node = parent[1][node]
+    cost = sum(maze.cost(c) for c in path[1:])
+    return SearchResult("Bidirectional (Dijkstra)", meet is not None, path, cost, expanded[0], peak,
+                        round((time.perf_counter() - t0) * 1000, 3), len(expanded[0]) + len(expanded[1]), expanded[1])
+
+
 def run_all(maze: Maze, heuristic: str) -> list[SearchResult]:
     h = HEURISTICS[heuristic]
     return [bfs(maze), dfs(maze), _best_first("Uniform-cost (Dijkstra)", maze, None), greedy(maze, h),
-            _best_first("A*", maze, h), ida_star(maze, h)]
+            _best_first("A*", maze, h), ida_star(maze, h), _best_first("Weighted A* (w=2)", maze, h, 2.0), bidirectional(maze)]
