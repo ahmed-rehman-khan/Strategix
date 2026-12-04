@@ -124,9 +124,9 @@ export const recordC4 = (body: { agent: "search"; label: string; human_mark: 1 |
 
 export type Cell = [number, number];
 export type Heuristic = "manhattan" | "euclidean" | "weighted";
-export interface SearchRun { name: string; found: boolean; path: Cell[]; cost: number; expanded: Cell[]; max_frontier: number; ms: number }
+export interface SearchRun { name: string; found: boolean; path: Cell[]; cost: number; expanded: Cell[]; max_frontier: number; ms: number; nodes: number }
 export interface SearchLab { grid: number[][]; start: Cell; goal: Cell; heuristic: Heuristic; results: SearchRun[] }
-export interface CspRun { name: string; solved: boolean; timed_out: boolean; nodes: number; backtracks: number; ms: number }
+export interface CspRun { name: string; solved: boolean; timed_out: boolean; nodes: number; backtracks: number; ms: number; trace: number[][]; truncated: boolean }
 export interface CspLab {
   grid: number[][]; start: Cell; goal: Cell; shortest: number; length: number;
   ac3: { revisions: number; wipeout: boolean; ms: number };

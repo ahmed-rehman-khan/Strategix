@@ -14,9 +14,10 @@ class SearchResult:
     found: bool
     path: list[Cell]
     cost: int
-    expanded: list[Cell]  # cells in the order they were expanded (this drives the animation)
-    max_frontier: int
+    expanded: list[Cell]  # cells in the order they were first expanded (drives the animation)
+    max_frontier: int  # peak frontier size, or the deepest stack for IDA*
     ms: float
+    nodes: int = 0  # total expansions; IDA* re-expands cells on every iteration
 
 
 Heuristic = Callable[[Cell, Cell], float]
@@ -36,7 +37,7 @@ def _finish(name: str, maze: Maze, parent: dict[Cell, Cell | None], expanded: li
             node = parent[node]
         path.reverse()
     cost = sum(maze.cost(c) for c in path[1:])
-    return SearchResult(name, found, path, cost, expanded, peak, round((time.perf_counter() - t0) * 1000, 3))
+    return SearchResult(name, found, path, cost, expanded, peak, round((time.perf_counter() - t0) * 1000, 3), len(expanded))
 
 
 def bfs(maze: Maze) -> SearchResult:
@@ -77,7 +78,7 @@ def dfs(maze: Maze) -> SearchResult:
 
 
 def _best_first(name: str, maze: Maze, h: Heuristic | None) -> SearchResult:
-    """Uniform-cost search when h is None, otherwise A* with f = g + h."""
+    """Uniform-cost search (Dijkstra) when h is None, otherwise A* with f = g + h."""
     t0 = time.perf_counter()
     est: Callable[[Cell], float] = (lambda c: h(c, maze.goal)) if h else (lambda c: 0)
     best = {maze.start: 0}
@@ -100,5 +101,89 @@ def _best_first(name: str, maze: Maze, h: Heuristic | None) -> SearchResult:
     return _finish(name, maze, parent, expanded, peak, t0, False)
 
 
+def greedy(maze: Maze, h: Heuristic) -> SearchResult:
+    """Greedy best-first: always expands the cell that looks closest to the goal, ignoring cost so far."""
+    t0 = time.perf_counter()
+    parent: dict[Cell, Cell | None] = {maze.start: None}
+    heap, tie, seen, expanded, peak = [(h(maze.start, maze.goal), 0, maze.start)], 0, set(), [], 1
+    while heap:
+        _, _, cell = heapq.heappop(heap)
+        if cell in seen:
+            continue
+        seen.add(cell)
+        expanded.append(cell)
+        if cell == maze.goal:
+            return _finish("Greedy best-first", maze, parent, expanded, peak, t0, True)
+        for nb in maze.neighbours(cell):
+            if nb not in parent:
+                parent[nb] = cell
+                tie += 1
+                heapq.heappush(heap, (h(nb, maze.goal), tie, nb))
+        peak = max(peak, len(heap))
+    return _finish("Greedy best-first", maze, parent, expanded, peak, t0, False)
+
+
+class _Cap(Exception):
+    pass
+
+
+def ida_star(maze: Maze, h: Heuristic, node_cap: int = 400_000) -> SearchResult:
+    """Iterative-deepening A*: depth-first search limited by f = g + h, raising the limit each round.
+
+    It needs memory only for the current route, at the price of re-expanding cells every iteration.
+    """
+    t0, goal = time.perf_counter(), maze.goal
+    path, on_path = [maze.start], {maze.start}
+    seen: set[Cell] = set()
+    expanded: list[Cell] = []
+    stats = {"nodes": 0, "peak": 1}
+
+    def probe(g: int, bound: float) -> float:
+        cell = path[-1]
+        f = g + h(cell, goal)
+        if f > bound:
+            return f
+        stats["nodes"] += 1
+        if stats["nodes"] > node_cap:
+            raise _Cap
+        if cell not in seen:
+            seen.add(cell)
+            expanded.append(cell)
+        if cell == goal:
+            return -1.0
+        stats["peak"] = max(stats["peak"], len(path))
+        lowest = math.inf
+        for nb in maze.neighbours(cell):
+            if nb in on_path:
+                continue
+            path.append(nb)
+            on_path.add(nb)
+            t = probe(g + maze.cost(nb), bound)
+            if t < 0:
+                return -1.0
+            path.pop()
+            on_path.discard(nb)
+            lowest = min(lowest, t)
+        return lowest
+
+    bound, found = h(maze.start, goal), False
+    try:
+        while True:
+            t = probe(0, bound)
+            if t < 0:
+                found = True
+                break
+            if t == math.inf:
+                break
+            bound = t
+    except _Cap:
+        pass
+    route = list(path) if found else []
+    cost = sum(maze.cost(c) for c in route[1:])
+    return SearchResult("IDA*", found, route, cost, expanded, stats["peak"], round((time.perf_counter() - t0) * 1000, 3), stats["nodes"])
+
+
 def run_all(maze: Maze, heuristic: str) -> list[SearchResult]:
-    return [bfs(maze), dfs(maze), _best_first("Uniform-cost", maze, None), _best_first("A*", maze, HEURISTICS[heuristic])]
+    h = HEURISTICS[heuristic]
+    return [bfs(maze), dfs(maze), _best_first("Uniform-cost (Dijkstra)", maze, None), greedy(maze, h),
+            _best_first("A*", maze, h), ida_star(maze, h)]

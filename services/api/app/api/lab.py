@@ -25,7 +25,7 @@ class SearchRequest(BaseModel):
 def search(req: SearchRequest) -> dict[str, Any]:
     maze = generate(req.size, req.seed, loops=0.12, mud=req.mud)
     results = [{"name": r.name, "found": r.found, "path": r.path, "cost": r.cost, "expanded": r.expanded,
-                "max_frontier": r.max_frontier, "ms": r.ms} for r in run_all(maze, req.heuristic)]
+                "max_frontier": r.max_frontier, "ms": r.ms, "nodes": r.nodes} for r in run_all(maze, req.heuristic)]
     return {**_maze_json(maze), "heuristic": req.heuristic, "results": results}
 
 
