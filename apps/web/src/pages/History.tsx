@@ -4,14 +4,15 @@ import { buildGrid, C4Board } from "../components/C4Board";
 import { Grid } from "../components/Grid";
 import { Mark } from "../components/Mark";
 import { REASONS } from "../reasons";
+import { takeReplayTarget } from "../replayTarget";
 import { usePlayer } from "../session";
 
 const RESULT = { win: "Win", loss: "Loss", draw: "Draw" };
 
-function Replay({ id, onBack }: { id: string; onBack: () => void }) {
+function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => void }) {
   const [g, setG] = useState<GameDetail | null>(null);
   const [step, setStep] = useState(0);
-  useEffect(() => { fetchGame(id).then((d) => { setG(d); setStep(d.moves.length); }).catch(() => onBack()); }, [id, onBack]);
+  useEffect(() => { fetchGame(id).then((d) => { setG(d); setStep(ply === undefined ? d.moves.length : Math.min(d.moves.length, ply + 1)); }).catch(() => onBack()); }, [id, onBack]);
   const n = g?.moves.length ?? 0;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -73,7 +74,7 @@ export default function History() {
   const player = usePlayer();
   const [games, setGames] = useState<GameSummary[] | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; ply?: number } | null>(() => takeReplayTarget());
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!player) return;
@@ -81,7 +82,7 @@ export default function History() {
     Promise.all([fetchHistory(), fetchStats()]).then(([g, s]) => { setGames(g); setStats(s); }).catch(() => setFailed(true));
   }, [player?.id]);
 
-  if (open) return <Replay id={open} onBack={() => setOpen(null)} />;
+  if (open) return <Replay id={open.id} ply={open.ply} onBack={() => setOpen(null)} />;
   return (
     <>
       <h1>History</h1>
@@ -102,7 +103,7 @@ export default function History() {
                 <li key={g.id} className="entry">
                   <span className={`chip ${g.result}`}>{RESULT[g.result]}</span>
                   <div><b>{g.label}</b><p className="stat">{g.game === "connect4" ? "Connect Four" : "Tic-Tac-Toe"} · {new Date(g.created_at).toLocaleString()} · {g.moves} moves</p></div>
-                  <button className="btn" onClick={() => setOpen(g.id)}>Replay</button>
+                  <button className="btn" onClick={() => setOpen({ id: g.id })}>Replay</button>
                 </li>
               ))}
             </ol>

@@ -104,6 +104,32 @@ def list_games(limit: int = 50, player: Player = Depends(current_player), db: Se
     return [_summary(g) for g in rows]
 
 
+@router.get("/decisions")
+def decisions(limit: int = 300, game: str | None = None, player: Player = Depends(current_player),
+              db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    """Every AI move the player has faced, newest first, with the position the AI saw before moving."""
+    stmt = select(Game).where(Game.player_id == player.id).order_by(Game.created_at.desc()).limit(100)
+    out: list[dict[str, Any]] = []
+    for g in db.scalars(stmt):
+        if game and g.game != game:
+            continue
+        board, columns, entries = [0] * 9, [], []
+        for m in g.moves:
+            if m.by == "ai":
+                entries.append({
+                    "id": f"{g.id}:{m.ply}", "game_id": g.id, "game": g.game, "label": g.label, "agent": g.agent,
+                    "human_mark": g.human_mark, "when": g.created_at.isoformat(), "ply": m.ply, "cell": m.cell,
+                    "value": m.value, "reason": m.reason, "nodes": m.nodes, "time_ms": m.time_ms, "scores": m.scores,
+                    "before": board[:] if g.game == "tictactoe" else columns[:],
+                })
+            if g.game == "tictactoe":
+                board[m.cell] = 1 if m.ply % 2 == 0 else 2
+            else:
+                columns.append(m.cell)
+        out.extend(reversed(entries))
+    return out[: min(limit, 500)]
+
+
 @router.get("/stats")
 def stats(player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
     games = list(db.scalars(select(Game).where(Game.player_id == player.id)))

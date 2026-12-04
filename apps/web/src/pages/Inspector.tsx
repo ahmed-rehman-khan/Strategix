@@ -1,23 +1,180 @@
-import { useEffect, useState } from "react";
-import { compareSearch, fetchBenchmark, fetchRegression, type BenchRow, type Compare, type Metric, type Regression } from "../api";
-import { clearDecisions, useDecisions, type Decision } from "../decisions";
-import { REASONS } from "../reasons";
+import { useEffect, useMemo, useState } from "react";
+import { compareSearch, fetchBenchmark, fetchDecisions, fetchRegression, type BenchRow, type Compare, type Metric, type Regression, type StoredDecision } from "../api";
+import { buildGrid, C4Board } from "../components/C4Board";
 import { Grid } from "../components/Grid";
 import { Seg } from "../components/Seg";
+import { useDecisions, type Decision } from "../decisions";
+import { REASONS } from "../reasons";
+import { setReplayTarget } from "../replayTarget";
+import { usePlayer } from "../session";
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const PRESET = [0, 0, 0, 0, 1, 0, 0, 0, 0];
+const SHORT: Record<string, string> = { win: "win", block: "block", forced_win: "forced win", lost: "lost", solid: "best", slip: "slip", centre: "centre", corner: "corner", side: "side", learned: "learned" };
+const GAME_NAME = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four" };
 
-function Kpis({ log }: { log: Decision[] }) {
-  const n = log.length;
-  const avg = (f: (d: Decision) => number) => (n ? log.reduce((a, d) => a + f(d), 0) / n : 0);
-  const tiles: [string, string][] = [
-    ["Decisions this session", String(n)],
-    ["Avg positions searched", n ? Math.round(avg((d) => d.result.nodes)).toLocaleString() : "–"],
-    ["Avg time per move", n ? `${avg((d) => d.result.time_ms).toFixed(1)} ms` : "–"],
-    ["Deliberate slips", String(log.filter((d) => d.result.reason === "slip").length)],
+interface Row {
+  key: string; live: boolean; game: "tictactoe" | "connect4"; label: string; family: string; when: number; ply: number;
+  cell: number; value: number | null; reason: string | null; nodes: number; time_ms: number;
+  scores: Record<string, number> | null; before: number[]; humanMark: 1 | 2; gameId?: string;
+}
+const family = (label: string) => label.split(" ·")[0];
+const fromStored = (d: StoredDecision): Row => ({
+  key: d.id, live: false, game: d.game, label: d.label, family: family(d.label), when: Date.parse(d.when), ply: d.ply, cell: d.cell,
+  value: d.value, reason: d.reason, nodes: d.nodes, time_ms: d.time_ms, scores: d.scores, before: d.before, humanMark: d.human_mark, gameId: d.game_id,
+});
+const fromLive = (d: Decision): Row => ({
+  key: `live-${d.id}`, live: true, game: "tictactoe", label: d.agent, family: family(d.agent), when: Date.now(), ply: -1, cell: d.result.move,
+  value: d.result.value, reason: d.result.reason, nodes: d.result.nodes, time_ms: d.result.time_ms, scores: d.result.scores, before: d.board,
+  humanMark: d.aiMark === 1 ? 2 : 1,
+});
+
+function useRows() {
+  const live = useDecisions();
+  const player = usePlayer();
+  const [stored, setStored] = useState<StoredDecision[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = () => { setFailed(false); fetchDecisions().then(setStored).catch(() => setFailed(true)); };
+  useEffect(() => { if (player) load(); }, [player?.id]);
+  const rows = useMemo(() => [...live.map(fromLive), ...(stored ?? []).map(fromStored)], [live, stored]);
+  return { rows, loading: stored === null && !failed, failed, reload: load, liveCount: live.length };
+}
+
+const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+
+function Spark({ values }: { values: number[] }) {
+  if (values.length < 2) return <svg className="spark" viewBox="0 0 90 24" aria-hidden="true" />;
+  const max = Math.max(...values, 1e-9);
+  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 88 + 1},${22 - (v / max) * 20}`).join(" ");
+  return <svg className="spark" viewBox="0 0 90 24" aria-hidden="true"><polyline points={pts} /></svg>;
+}
+
+function Overview({ rows }: { rows: Row[] }) {
+  const recent = rows.slice(0, 40).reverse();
+  const searched = rows.filter((r) => r.nodes > 0);
+  const tiles: [string, string, number[]][] = [
+    ["Decisions", String(rows.length), recent.map((_, i) => i + 1)],
+    ["Avg positions searched", searched.length ? Math.round(avg(searched.map((r) => r.nodes))).toLocaleString() : "–", recent.map((r) => r.nodes)],
+    ["Avg time per move", rows.length ? `${avg(rows.map((r) => r.time_ms)).toFixed(1)} ms` : "–", recent.map((r) => r.time_ms)],
+    ["Deliberate slips", rows.length ? pct(rows.filter((r) => r.reason === "slip").length / rows.length) : "–", recent.map((r) => (r.reason === "slip" ? 1 : 0))],
   ];
-  return <div className="kpis">{tiles.map(([k, v]) => <div key={k} className="kpi"><b>{v}</b><span>{k}</span></div>)}</div>;
+  const labels = [...new Set(rows.map((r) => r.label))].sort();
+  return (
+    <>
+      <div className="kpis">
+        {tiles.map(([k, v, s]) => <div key={k} className="kpi"><b>{v}</b><span>{k}</span><Spark values={s} /></div>)}
+      </div>
+      {labels.length > 0 && (
+        <section className="card">
+          <h2>By agent</h2>
+          <div className="scroll">
+            <table className="tbl dense">
+              <thead><tr><th>Agent</th><th>Moves</th><th>Avg positions</th><th>Avg ms</th><th>Slips</th></tr></thead>
+              <tbody>
+                {labels.map((l) => {
+                  const rs = rows.filter((r) => r.label === l);
+                  const n = rs.filter((r) => r.nodes > 0);
+                  return (
+                    <tr key={l}><td className="name">{l}</td><td>{rs.length}</td><td>{n.length ? Math.round(avg(n.map((r) => r.nodes))).toLocaleString() : "–"}</td>
+                      <td>{avg(rs.map((r) => r.time_ms)).toFixed(1)}</td><td>{pct(rs.filter((r) => r.reason === "slip").length / rs.length)}</td></tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function Scatter({ rows, selected, onSelect }: { rows: Row[]; selected?: string; onSelect: (k: string) => void }) {
+  const pts = rows.filter((r) => r.nodes > 0 && r.time_ms > 0);
+  if (pts.length < 2) return <p className="note">The effort chart appears once a few search moves have been played.</p>;
+  const xs = pts.map((r) => Math.log10(r.nodes)), ys = pts.map((r) => Math.log10(r.time_ms));
+  const x0 = Math.floor(Math.min(...xs)), x1 = Math.max(Math.ceil(Math.max(...xs)), x0 + 1);
+  const y0 = Math.floor(Math.min(...ys)), y1 = Math.max(Math.ceil(Math.max(...ys)), y0 + 1);
+  const W = 520, H = 230, L = 46, R = 12, T = 10, B = 32;
+  const sx = (v: number) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
+  const sy = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+  const fmt = (v: number) => (v >= 1e6 ? `${v / 1e6}M` : v >= 1e3 ? `${v / 1e3}k` : String(v));
+  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  return (
+    <>
+      <svg className="chart scatter" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Positions searched against time taken, one point per AI move">
+        {range(y0, y1).map((t) => <g key={`y${t}`}><line className="grid" x1={L} x2={W - R} y1={sy(t)} y2={sy(t)} /><text className="ax" x={L - 6} y={sy(t) + 4} textAnchor="end">{fmt(10 ** t)} ms</text></g>)}
+        {range(x0, x1).map((t) => <text key={`x${t}`} className="ax" x={sx(t)} y={H - 10} textAnchor="middle">{fmt(10 ** t)}</text>)}
+        {pts.map((r) => {
+          const x = sx(Math.log10(r.nodes)), y = sy(Math.log10(r.time_ms));
+          const cls = `pt2 ${r.game === "connect4" ? "c4" : ""} ${r.key === selected ? "sel" : ""}`;
+          return r.game === "connect4"
+            ? <rect key={r.key} className={cls} x={x - 4} y={y - 4} width="8" height="8" onClick={() => onSelect(r.key)}><title>{r.label}</title></rect>
+            : <circle key={r.key} className={cls} cx={x} cy={y} r="4.5" onClick={() => onSelect(r.key)}><title>{r.label}</title></circle>;
+        })}
+      </svg>
+      <p className="legend"><i className="k a" />Tic-Tac-Toe <i className="k sq" />Connect Four · positions searched (x) against time (y), both on log scales</p>
+    </>
+  );
+}
+
+function Explorer({ rows }: { rows: Row[] }) {
+  const [game, setGame] = useState<"all" | "tictactoe" | "connect4">("all");
+  const [fam, setFam] = useState<"all" | "Search AI" | "Learning AI" | "Reflex AI">("all");
+  const [sel, setSel] = useState<string | undefined>();
+  const shown = rows.filter((r) => (game === "all" || r.game === game) && (fam === "all" || r.family === fam));
+  const picked = shown.find((r) => r.key === sel) ?? shown[0];
+  return (
+    <>
+      <section className="card">
+        <h2>Search effort per move</h2>
+        <Scatter rows={shown} selected={picked?.key} onSelect={setSel} />
+      </section>
+      <div className="insp-grid">
+        <section className="card">
+          <div className="ctrl first">
+            <Seg label="Game" value={game} onChange={setGame} options={[{ id: "all", label: "All games" }, { id: "tictactoe", label: "Tic-Tac-Toe" }, { id: "connect4", label: "Connect Four" }]} />
+            <Seg label="Agent" value={fam} onChange={setFam} options={[{ id: "all", label: "All agents" }, { id: "Search AI", label: "Search" }, { id: "Learning AI", label: "Learning" }, { id: "Reflex AI", label: "Reflex" }]} />
+          </div>
+          {shown.length === 0 ? <p className="note">No decisions yet. Play a game and every AI move appears here.</p> : (
+            <div className="scroll tall">
+              <table className="tbl dense">
+                <thead><tr><th>When</th><th>Game</th><th>Agent</th><th>Move</th><th>Reason</th><th>Eval</th><th>Positions</th><th>ms</th></tr></thead>
+                <tbody>
+                  {shown.map((r) => (
+                    <tr key={r.key} className={r.key === picked?.key ? "sel" : ""} onClick={() => setSel(r.key)}>
+                      <td>{r.live ? <><i className="live-dot" />live</> : new Date(r.when).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                      <td>{GAME_NAME[r.game]}</td><td className="name">{r.label}</td>
+                      <td>{r.game === "connect4" ? "col" : "cell"} {r.cell + 1}</td><td>{SHORT[r.reason ?? "solid"] ?? r.reason}</td>
+                      <td>{r.value === null ? "–" : Math.abs(r.value) >= 1000 ? (r.value > 0 ? "win" : "loss") : r.value.toFixed(1)}</td>
+                      <td>{r.nodes ? r.nodes.toLocaleString() : "–"}</td><td>{r.time_ms}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <section className="card detail">
+          <h2>{picked ? picked.label : "Decision detail"}</h2>
+          {!picked ? <p className="note">Select a move to see what the AI saw.</p> : (
+            <>
+              {picked.game === "tictactoe"
+                ? <div className="entry"><Grid board={picked.before} pick={picked.cell} pickMark={picked.humanMark === 1 ? 2 : 1} scores={picked.scores} /><p className="note">Numbers are the value the AI gave each open cell.</p></div>
+                : <div className="c4-mini"><C4Board grid={buildGrid([...picked.before, picked.cell])} mine={picked.humanMark} /></div>}
+              <p className="why">{REASONS[picked.reason ?? "solid"] ?? REASONS.solid}</p>
+              <dl>
+                <dt>Game</dt><dd>{GAME_NAME[picked.game]}{picked.ply >= 0 ? `, move ${picked.ply + 1}` : ", in progress"}</dd>
+                <dt>Evaluation</dt><dd>{picked.value === null ? "–" : picked.value.toFixed(2)}</dd>
+                <dt>Positions</dt><dd>{picked.nodes ? picked.nodes.toLocaleString() : "no search"}</dd>
+                <dt>Time</dt><dd>{picked.time_ms} ms</dd>
+              </dl>
+              {picked.gameId && <div className="row"><button className="btn" onClick={() => { setReplayTarget({ id: picked.gameId as string, ply: picked.ply }); window.location.hash = "#/history"; }}>Open in replay</button></div>}
+            </>
+          )}
+        </section>
+      </div>
+    </>
+  );
 }
 
 function Benchmark() {
@@ -137,37 +294,29 @@ function SearchLab({ board }: { board: number[] }) {
 }
 
 export default function Inspector() {
-  const log = useDecisions();
-  const last = log[0];
+  const data = useRows();
+  const [tab, setTab] = useState<"decisions" | "models" | "search">("decisions");
+  const lastTtt = data.rows.find((r) => r.game === "tictactoe" && r.before.length === 9);
   return (
     <>
-      <h1>Inspector</h1>
-      <p className="sub">What the AI computed, how its agents compare, and how the learning agent was trained.</p>
+      <div className="between">
+        <div>
+          <h1>Inspector</h1>
+          <p className="sub">Every decision the AI has made, how its agents compare, and how the learning agent was trained.</p>
+        </div>
+        <button className="btn" onClick={data.reload}>Refresh</button>
+      </div>
       <div className="stack">
-        <Kpis log={log} />
-        <Benchmark />
-        <RegressionLab />
-        <SearchLab board={last ? last.board : PRESET} />
-        <section className="card">
-          <div className="between">
-            <h2>Decision log</h2>
-            <button className="btn" onClick={clearDecisions} disabled={!log.length}>Clear</button>
-          </div>
-          {log.length === 0 ? <p className="note">Play a game and every AI decision appears here, with the value it gave each open cell.</p> : (
-            <ol className="log">
-              {log.map((d) => (
-                <li key={d.id} className="entry">
-                  <Grid board={d.board} pick={d.result.move} pickMark={d.aiMark} scores={d.result.scores} />
-                  <div>
-                    <b>{d.agent}</b>
-                    <p className="note">{REASONS[d.result.reason] ?? REASONS.solid}</p>
-                    <p className="stat">eval {d.result.value.toFixed(2)} · {d.result.nodes ? `${d.result.nodes.toLocaleString()} positions · ` : ""}{d.result.time_ms} ms</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
+        <Seg label="Inspector section" value={tab} onChange={setTab} options={[{ id: "decisions", label: "Decisions" }, { id: "models", label: "Models and training" }, { id: "search", label: "Search lab" }]} />
+        {tab === "decisions" && (
+          <>
+            <p className="note flush">{data.failed ? "Could not load saved decisions." : data.loading ? "Loading saved decisions…" : `${data.liveCount} live from the game in progress · ${data.rows.length - data.liveCount} saved from finished games. Games are saved when they end.`}</p>
+            <Overview rows={data.rows} />
+            <Explorer rows={data.rows} />
+          </>
+        )}
+        {tab === "models" && <><Benchmark /><RegressionLab /></>}
+        {tab === "search" && <SearchLab board={lastTtt ? lastTtt.before : PRESET} />}
       </div>
     </>
   );

@@ -135,3 +135,10 @@ export interface CspLab {
 }
 export const labSearch = (p: { size: number; seed: number; mud: number; heuristic: Heuristic }) => request<SearchLab>("/lab/search", post(p));
 export const labCsp = (p: { size: number; seed: number; slack: number }) => request<CspLab>("/lab/csp", post(p));
+
+export interface StoredDecision {
+  id: string; game_id: string; game: "tictactoe" | "connect4"; label: string; agent: string; human_mark: 1 | 2;
+  when: string; ply: number; cell: number; value: number | null; reason: string | null; nodes: number; time_ms: number;
+  scores: Record<string, number> | null; before: number[];
+}
+export const fetchDecisions = () => request<StoredDecision[]>("/history/decisions");

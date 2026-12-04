@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { recordGame, tttMove, type Agent, type Level, type MoveLog, type MoveResult, type Version } from "../api";
 import { Mark } from "../components/Mark";
-import { addDecision } from "../decisions";
+import { addDecision, clearDecisions } from "../decisions";
 import { REASONS } from "../reasons";
 import { Seg } from "../components/Seg";
 import { useSettings } from "../settings";
@@ -60,7 +60,7 @@ export default function TicTacToe() {
   useEffect(() => {
     if (!over || recorded.current || moves.length === 0) return;
     recorded.current = true;
-    recordGame({ agent, label, human_mark: human, moves }).catch(() => { recorded.current = false; });
+    recordGame({ agent, label, human_mark: human, moves }).then(() => clearDecisions()).catch(() => { recorded.current = false; });
   }, [over, moves]);
 
   async function aiTurn(b: number[], aiMark: number) {
@@ -86,7 +86,7 @@ export default function TicTacToe() {
   function newGame(mark: 1 | 2 = human) {
     gen.current++;
     setBoard(EMPTY); setInfo(null); setHint(null); setError(""); setDismissed(false); setBusy(false);
-    setMoves([]); recorded.current = false;
+    setMoves([]); recorded.current = false; clearDecisions();
     if (mark === 2) void aiTurn(EMPTY, 1);
   }
 
