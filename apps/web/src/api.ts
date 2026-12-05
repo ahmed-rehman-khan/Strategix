@@ -118,7 +118,9 @@ export async function logout() {
 }
 
 export interface C4Result { move: number; value: number; depth: number; nodes: number; time_ms: number; reason: string }
-export const c4Move = (moves: number[], level: Level) => request<C4Result>("/games/connect4/move", post({ moves, level }));
+export type Evaluation = "hand" | "learned";
+export const c4Move = (moves: number[], level: Level, evaluation: Evaluation = "hand") =>
+  request<C4Result>("/games/connect4/move", post({ moves, level, evaluation }));
 export const recordC4 = (body: { agent: "search"; label: string; human_mark: 1 | 2; moves: MoveLog[] }) =>
   request<GameSummary>("/history/connect4", post(body));
 
@@ -142,3 +144,28 @@ export interface StoredDecision {
   scores: Record<string, number> | null; before: number[];
 }
 export const fetchDecisions = () => request<StoredDecision[]>("/history/decisions");
+
+export interface MlModel {
+  name: string; encoding: string; params: string; cv_folds: number; cv_acc: number; cv_acc_std: number; cv_f1: number;
+  test_acc: number; test_f1: number; recall: { win: number; draw: number; loss: number }; confusion: number[][]; fit_s: number;
+}
+export interface MlReport {
+  created: string; seed: number; libraries: Record<string, string>;
+  dataset: { name: string; donor: string; licence: string; url: string; rows: number; features: number; classes: { win: number; draw: number; loss: number };
+    missing_values: number; exact_duplicates: number; mirror_duplicates: number; symmetric_positions: number; majority_baseline: number };
+  split: { train: number; test: number; method: string };
+  models: MlModel[];
+  curves: { tree: { depth: number; train: number; cv: number }[]; knn: { k: number; cv: number }[] };
+  best_depth: number; importance: number[][];
+  pca: { explained: number[]; points: { x: number; y: number; c: number }[] };
+}
+export interface MatchTally { games: number; new_wins: number; draws: number; hand_wins: number }
+export interface EvalSpec {
+  created: string; blend: number; scale: number; bias: number; weights: number[]; feature_names: string[];
+  training: { uci_positions: number; selfplay_positions: number; selfplay_games: number; uci_weight: number; model: string; selfplay_players: string;
+    target: string; uci_test_positions: number; uci_test_sign_accuracy: number; uci_test_r2: number; hand_written_sign_accuracy: number; majority_baseline: number };
+  benchmark: { depth: number; hybrid: MatchTally; learned_alone: MatchTally }[];
+  findings: string[];
+}
+export const fetchMlReport = () => request<MlReport>("/ml/connect4/report");
+export const fetchEvalSpec = () => request<EvalSpec>("/ml/connect4/evaluation");

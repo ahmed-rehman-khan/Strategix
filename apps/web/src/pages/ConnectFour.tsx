@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { c4Move, recordC4, type C4Result, type Level, type MoveLog } from "../api";
+import { c4Move, recordC4, type C4Result, type Evaluation, type Level, type MoveLog } from "../api";
 import { buildGrid, C4Board, findFour, ROWS } from "../components/C4Board";
 import { Seg } from "../components/Seg";
 import { REASONS } from "../reasons";
@@ -13,12 +13,18 @@ const NOTES: Record<Level, string> = {
   medium: "Looks four moves ahead and slips up now and then.",
   hard: "Searches as deep as it can in 1.5 seconds, usually nine or ten moves. Expect a tough game.",
 };
+const EVALS: { id: Evaluation; label: string }[] = [{ id: "hand", label: "Hand-written" }, { id: "learned", label: "With learned correction" }];
+const EVAL_NOTES: Record<Evaluation, string> = {
+  hand: "Scores positions with rules written by hand: open lines of two and three discs, and the centre column.",
+  learned: "Adds a small correction learned offline from 67,557 perfect-play positions and 6,000 self-play games. About as strong as the hand-written scoring; the ML Lab has the evidence.",
+};
 const ERROR = "The engine did not respond. Check your connection, then retry.";
 
 export default function ConnectFour() {
   const [log, setLog] = useState<MoveLog[]>([]);
   const [human, setHuman] = useState<1 | 2>(1);
   const [level, setLevel] = useState<Level>("medium");
+  const [evaluation, setEvaluation] = useState<Evaluation>("hand");
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<C4Result | null>(null);
   const [hint, setHint] = useState<number | null>(null);
@@ -33,7 +39,7 @@ export default function ConnectFour() {
   const four = findFour(grid);
   const over = !!four || moves.length === 42;
   const humanTurn = (moves.length % 2 === 0 ? 1 : 2) === human;
-  const label = `Search AI · ${level}`;
+  const label = `Search AI · ${level}${evaluation === "learned" ? " · learned eval" : ""}`;
 
   useEffect(() => {
     if (!over || recorded.current || log.length === 0) return;
@@ -45,7 +51,7 @@ export default function ConnectFour() {
     const id = ++gen.current;
     setBusy(true); setError(""); setHint(null);
     try {
-      const [res] = await Promise.all([c4Move(current.map((m) => m.cell), level), new Promise<void>((r) => setTimeout(r, 300))]);
+      const [res] = await Promise.all([c4Move(current.map((m) => m.cell), level, evaluation), new Promise<void>((r) => setTimeout(r, 300))]);
       if (id !== gen.current) return;
       setInfo(res);
       setLog([...current, { cell: res.move, by: "ai", value: res.value, reason: res.reason, nodes: res.nodes, time_ms: res.time_ms }]);
@@ -95,6 +101,9 @@ export default function ConnectFour() {
             <h2>Opponent</h2>
             <Seg label="Difficulty" value={level} options={LEVELS} onChange={setLevel} />
             <p className="note">{NOTES[level]}</p>
+            <h3>Evaluation</h3>
+            <Seg label="Evaluation" value={evaluation} options={EVALS} onChange={setEvaluation} />
+            <p className="note">{EVAL_NOTES[evaluation]}</p>
             <h3>You play</h3>
             <Seg label="Turn order" value={human} options={[{ id: 1, label: "First" }, { id: 2, label: "Second" }]}
               onChange={(m) => { setHuman(m as 1 | 2); newGame(m as 1 | 2); }} />

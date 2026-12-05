@@ -3,6 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from app.domain.agents.connect4_eval import load_evaluator
 from app.domain.agents.connect4_search import WIN, C4Agent
 from app.domain.games.connect4 import C4State, ConnectFour, from_moves, wins_at
 
@@ -20,6 +21,7 @@ LEVELS: dict[str, dict[str, float | int | None]] = {
 class MoveRequest(BaseModel):
     moves: list[int] = Field(max_length=41, description="Columns played so far, first player first.")
     level: Level = "medium"
+    evaluation: Literal["hand", "learned"] = "hand"  # hand-written scoring, or with the learned correction added
 
 
 class MoveResponse(BaseModel):
@@ -51,7 +53,8 @@ def choose_move(req: MoveRequest) -> MoveResponse:
     if game.is_terminal(state):
         raise HTTPException(422, "The game is already over.")
     cfg = LEVELS[req.level]
-    agent = C4Agent(depth=cfg["depth"], time_ms=cfg["time_ms"], epsilon=float(cfg["epsilon"] or 0))  # type: ignore[arg-type]
+    agent = C4Agent(depth=cfg["depth"], time_ms=cfg["time_ms"], epsilon=float(cfg["epsilon"] or 0),  # type: ignore[arg-type]
+                    evaluator=load_evaluator() if req.evaluation == "learned" else None)
     move = agent.choose_move(game, state)
     return MoveResponse(move=move, value=agent.value, depth=agent.reached, nodes=agent.nodes,
                         time_ms=round(agent.elapsed_ms, 1), reason=_reason(state, move, agent.value, agent.slipped))

@@ -1,5 +1,6 @@
 import random
 import time
+from collections.abc import Callable
 
 from app.domain.agent import Agent, SearchBudget
 from app.domain.game import Game
@@ -47,8 +48,9 @@ class C4Agent(Agent[C4State, int]):
     name = "alpha-beta"
 
     def __init__(self, depth: int | None = None, time_ms: int | None = None, epsilon: float = 0.0,
-                 rng: random.Random | None = None) -> None:
+                 rng: random.Random | None = None, evaluator: Callable[[int, int], float] | None = None) -> None:
         self.depth, self.time_ms, self.epsilon = depth, time_ms, epsilon
+        self.evaluate = evaluator or evaluate  # hand-written by default; a learned model can be plugged in
         self.rng = rng or random.Random()
         self.nodes = 0
         self.reached = 0
@@ -97,7 +99,7 @@ class C4Agent(Agent[C4State, int]):
         if s.moves == ROWS * COLS:
             return 0
         if depth == 0:
-            return evaluate(s.position, s.position ^ s.mask)
+            return self.evaluate(s.position, s.position ^ s.mask)
         best = -INF
         for m in game.legal_moves(s):
             best = max(best, -self._search(game, game.apply(s, m), depth - 1, -beta, -alpha))
