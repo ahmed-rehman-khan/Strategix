@@ -245,3 +245,9 @@ h3 { font-size: .85rem; font-weight: 600; color: var(--muted); margin: 1rem 0 .4
 .div-track { position: relative; height: 10px; border-radius: 5px; background: var(--bg); } .div-track::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line-strong); } .div-track i { position: absolute; top: 0; bottom: 0; border-radius: 5px; }
 .mark-line { stroke: var(--muted); stroke-dasharray: 4 4; } .dot.a { fill: var(--accent); } .dot.b { fill: var(--human); } .ln.b { stroke: var(--human); } .k.b { background: var(--human); }
 .tbl.dense td.ok { color: var(--good); font-weight: 700; } .tbl.dense td.bad { color: var(--bad); font-weight: 700; }
+
+/* ---- Post-game review ---- */
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+.chip em { margin-left: .4rem; font-style: normal; color: var(--text); }
+.chip.best, .chip.good { color: var(--good); } .chip.inaccuracy { color: var(--warn); } .chip.mistake, .chip.blunder { color: var(--bad); } .chip.forced { color: var(--muted); }
+.cell.best { outline: 2px dashed var(--good); outline-offset: -3px; }

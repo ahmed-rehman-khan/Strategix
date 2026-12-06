@@ -28,6 +28,7 @@ FINDINGS = [
     "Predicting who wins a position is not the same as choosing good moves. Used on its own, the learned value is a much better predictor of the perfect-play outcome, yet it plays no better than the hand-written evaluation at the depths tested.",
     "Added as a 10% correction to the hand-written evaluation, it keeps the engine level with the hand-written version. Any difference in the benchmark is within the noise of the sample.",
     "An exact lookup of the UCI perfect-play labels for 8-disc positions was also tried during development. It gave no measurable gain at search depths up to 4, because searches that shallow rarely end exactly on a position with 8 discs, so it was not shipped.",
+    "The confidence intervals assume independent games. The engines are nearly deterministic and only 2 or 3 opening moves are random, so many games repeat and the intervals are optimistic. Read 'no clear difference' as the safe conclusion.",
 ]
 BLEND = 0.1  # weight of the learned correction, chosen on separate selection games (see the report)
 game = ConnectFour()

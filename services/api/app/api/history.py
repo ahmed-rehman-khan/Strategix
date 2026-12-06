@@ -10,7 +10,8 @@ from app.api.deps import current_player
 from app.domain.games.connect4 import ConnectFour
 from app.domain.games.tictactoe import TicTacToe, winner
 from app.infrastructure.db import get_db
-from app.infrastructure.models import Game, Move, Player
+from app.domain.analysis.review import review
+from app.infrastructure.models import Analysis, Game, Move, Player
 
 router = APIRouter(prefix="/history", tags=["history"])
 
@@ -138,6 +139,21 @@ def stats(player: Player = Depends(current_player), db: Session = Depends(get_db
                 "draws": sum(g.result == "draw" for g in rows), "losses": sum(g.result == "loss" for g in rows)}
     labels = sorted({g.label for g in games})
     return {**tally(games), "by_agent": [{"label": lb, **tally([g for g in games if g.label == lb])} for lb in labels]}
+
+
+@router.get("/{game_id}/analysis")
+def game_analysis(game_id: str, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Post-game review of one of the player's games. Computed on first request, then cached."""
+    g = db.get(Game, game_id)
+    if g is None or g.player_id != player.id:
+        raise HTTPException(404, "Game not found.")
+    cached = db.get(Analysis, g.id)
+    if cached:
+        return cached.data
+    data = {"game": g.game, "game_id": g.id, "result": g.result, **review(g.game, [(m.by, m.cell) for m in g.moves])}
+    db.add(Analysis(game_id=g.id, data=data))
+    db.commit()
+    return data
 
 
 @router.get("/{game_id}")

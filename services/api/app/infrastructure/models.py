@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy import JSON, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -35,6 +36,14 @@ class Game(Base):
     result: Mapped[str] = mapped_column(String(4))  # win | loss | draw, from the human's side
     created_at: Mapped[datetime] = mapped_column(default=_now, index=True)
     moves: Mapped[list["Move"]] = relationship(order_by="Move.ply", cascade="all, delete-orphan")
+
+
+class Analysis(Base):
+    """A cached post-game review, computed once per game."""
+    __tablename__ = "analyses"
+    game_id: Mapped[str] = mapped_column(ForeignKey("games.id"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 class Move(Base):

@@ -82,6 +82,11 @@ class C4Agent(Agent[C4State, int]):
             return pick
         return best
 
+    def root_values(self, game: Game[C4State, int], state: C4State, depth: int) -> dict[int, float]:
+        """The exact search value of every legal move at a fixed depth (used for post-game analysis)."""
+        self.nodes, self._deadline = 0, None
+        return {m: -self._search(game, game.apply(state, m), depth - 1, -INF, INF) for m in game.legal_moves(state)}
+
     def _root(self, game: Game[C4State, int], state: C4State, depth: int, moves: list[int], first: int) -> tuple[int, float]:
         alpha, best = -INF, moves[0]
         for m in [first] + [x for x in moves if x != first]:

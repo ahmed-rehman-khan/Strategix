@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchGame, fetchHistory, fetchStats, type GameDetail, type GameSummary, type Stats } from "../api";
+import { fetchGame, fetchHistory, fetchReview, fetchStats, type GameDetail, type GameSummary, type MoveReview, type Review, type Stats } from "../api";
 import { buildGrid, C4Board } from "../components/C4Board";
 import { Grid } from "../components/Grid";
 import { Mark } from "../components/Mark";
@@ -9,9 +9,85 @@ import { usePlayer } from "../session";
 
 const RESULT = { win: "Win", loss: "Loss", draw: "Draw" };
 
+const LABEL: Record<string, string> = { best: "Best", good: "Good", inaccuracy: "Inaccuracy", mistake: "Mistake", blunder: "Blunder", forced: "Forced" };
+const ORDER = ["best", "good", "inaccuracy", "mistake", "blunder", "forced"];
+const tone = (l: string) => (l === "best" || l === "good" ? "var(--good)" : l === "inaccuracy" ? "var(--warn)" : l === "forced" ? "var(--muted)" : "var(--bad)");
+const word = (p: number) => (p >= 0.9 ? "winning" : p >= 0.65 ? "better" : p >= 0.35 ? "level" : p >= 0.1 ? "worse" : "lost");
+const mover = (m: MoveReview) => (m.by === "human" ? [m.p_before, m.p_after] : [1 - m.p_before, 1 - m.p_after]);
+
+function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetail; step: number; onStep: (s: number) => void }) {
+  const n = review.moves.length;
+  const W = 520, H = 190, L = 34, R = 10, T = 10, B = 24;
+  const sx = (i: number) => L + (i / n) * (W - L - R);
+  const sy = (p: number) => T + (1 - p) * (H - T - B);
+  const pts = [review.moves[0].p_before, ...review.moves.map((m) => m.p_after)];
+  const where = (c: number) => (g.game === "connect4" ? `column ${c + 1}` : `cell ${c + 1}`);
+  return (
+    <div className="stack">
+      <div className="mlgrid">
+        {(["human", "ai"] as const).map((side) => (
+          <section className="card" key={side}>
+            <h2>{side === "human" ? "You" : g.label}</h2>
+            <p className="why">{review.summary[side].accuracy}% accuracy</p>
+            <div className="chips">
+              {ORDER.filter((l) => review.summary[side].counts[l] > 0).map((l) => <span key={l} className={`chip ${l}`}>{LABEL[l]}<em>{review.summary[side].counts[l]}</em></span>)}
+            </div>
+          </section>
+        ))}
+      </div>
+      <section className="card">
+        <h2>Your chances over the game</h2>
+        <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Your chance of winning after each move, with best play from both sides">
+          {[0, 0.5, 1].map((p) => <g key={p}><line className="grid" x1={L} x2={W - R} y1={sy(p)} y2={sy(p)} /><text className="ax" x={L - 6} y={sy(p) + 4} textAnchor="end">{Math.round(p * 100)}%</text></g>)}
+          <path className="ln a" d={pts.map((p, i) => `${i ? "L" : "M"}${sx(i)} ${sy(p)}`).join(" ")} />
+          {review.moves.map((m, i) => (
+            <circle key={m.ply} cx={sx(i + 1)} cy={sy(m.p_after)} r={m.ply + 1 === step ? 6.5 : 4} fill={tone(m.label)} stroke={m.ply + 1 === step ? "var(--text)" : "none"} strokeWidth="2" className="pt2" onClick={() => onStep(m.ply + 1)}>
+              <title>{`Move ${m.ply + 1}: ${LABEL[m.label]}`}</title>
+            </circle>
+          ))}
+        </svg>
+        <p className="legend"><i className="k" style={{ background: "var(--good)" }} />Best or good <i className="k" style={{ background: "var(--warn)" }} />Inaccuracy <i className="k" style={{ background: "var(--bad)" }} />Mistake or blunder · click a dot to jump to that move</p>
+        <p className="note">Each point is your chance of winning with best play from both sides after that move{review.depth ? `, judged by an engine searching ${review.depth} moves ahead` : ", computed exactly"}.</p>
+      </section>
+      <section className="card">
+        <h2>Critical moments</h2>
+        {review.critical.length === 0 ? <p className="note">No move gave away much. A clean game.</p> : (
+          <ul className="findings">
+            {review.critical.map((ply) => {
+              const m = review.moves[ply];
+              const [b, a] = mover(m);
+              return <li key={ply}><button className="link" onClick={() => onStep(ply + 1)}>Move {ply + 1}</button> {m.by === "human" ? "You" : "The AI"} played {where(m.cell)} instead of {where(m.best)}, dropping from {word(b)} to {word(a)}.</li>;
+            })}
+          </ul>
+        )}
+        <div className="scroll">
+          <table className="tbl dense">
+            <thead><tr><th>Move</th><th>By</th><th>Played</th><th>Rating</th><th>Winning chances</th><th>Better move</th></tr></thead>
+            <tbody>
+              {review.moves.map((m) => {
+                const [b, a] = mover(m);
+                return (
+                  <tr key={m.ply} className={m.ply + 1 === step ? "sel" : ""} onClick={() => onStep(m.ply + 1)}>
+                    <td>{m.ply + 1}</td><td>{m.by === "human" ? "You" : "AI"}</td><td>{where(m.cell)}</td>
+                    <td><span className={`chip ${m.label}`}>{LABEL[m.label]}</span></td>
+                    <td>{Math.round(b * 100)}% → {Math.round(a * 100)}%</td><td>{m.best === m.cell || m.label === "forced" ? "" : where(m.best)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => void }) {
   const [g, setG] = useState<GameDetail | null>(null);
   const [step, setStep] = useState(0);
+  const [review, setReview] = useState<Review | null>(null);
+  const [reviewing, setReviewing] = useState<"idle" | "loading" | "error">("idle");
+  const analyse = () => { setReviewing("loading"); fetchReview(id).then((r) => { setReview(r); setReviewing("idle"); }).catch(() => setReviewing("error")); };
   useEffect(() => { fetchGame(id).then((d) => { setG(d); setStep(ply === undefined ? d.moves.length : Math.min(d.moves.length, ply + 1)); }).catch(() => onBack()); }, [id, onBack]);
   const n = g?.moves.length ?? 0;
   useEffect(() => {
@@ -27,6 +103,9 @@ function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => v
   const board = Array<number>(9).fill(0);
   g.moves.slice(0, step).forEach((m, i) => { board[m.cell] = i % 2 === 0 ? 1 : 2; });
   const cur = step > 0 ? g.moves[step - 1] : null;
+  const mv = review && step > 0 ? review.moves[step - 1] : undefined;
+  const bestCell = mv && mv.best !== mv.cell && mv.label !== "forced" ? mv.best : null;
+  const where = (c: number) => (g.game === "connect4" ? `column ${c + 1}` : `cell ${c + 1}`);
 
   return (
     <>
@@ -34,12 +113,12 @@ function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => v
       <p className="sub">{g.label} · {RESULT[g.result]} · {new Date(g.created_at).toLocaleString()}</p>
       <div className="play">
         {g.game === "connect4" ? (
-          <div className="stage"><C4Board grid={buildGrid(g.moves.slice(0, step).map((m) => m.cell))} mine={g.human_mark} /></div>
+          <div className="stage"><C4Board grid={buildGrid(g.moves.slice(0, step).map((m) => m.cell))} mine={g.human_mark} hint={bestCell} /></div>
         ) : (
         <div className="stage">
           <div className="board" role="img" aria-label="Board at the selected move">
             {board.map((v, i) => (
-              <div key={i} className={`cell static ${cur?.cell === i ? "hint" : ""}`}>{v !== 0 && <Mark mark={v} mine={v === g.human_mark} />}</div>
+              <div key={i} className={`cell static ${cur?.cell === i ? "hint" : ""} ${bestCell === i ? "best" : ""}`}>{v !== 0 && <Mark mark={v} mine={v === g.human_mark} />}</div>
             ))}
           </div>
         </div>
@@ -53,9 +132,16 @@ function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => v
               <button className="btn" onClick={() => setStep(Math.min(n, step + 1))} disabled={step === n}>Next</button>
             </div>
             <p className="note">Tip: the arrow keys also step through the game.</p>
+            {!review && reviewing === "idle" && <div className="row"><button className="btn primary" onClick={analyse}>Analyse this game</button></div>}
+            {reviewing === "loading" && <p className="note">Analysing every move. The first time takes a few seconds.</p>}
+            {reviewing === "error" && <p className="err">Could not analyse this game. <button className="link" onClick={analyse}>Try again</button></p>}
           </section>
           <section className="card">
             <h2>{cur ? (cur.by === "ai" ? g.label : "You") : "Start"}</h2>
+            {mv && (
+              <p className="why"><span className={`chip ${mv.label}`}>{LABEL[mv.label]}</span>{" "}
+                {mv.label === "forced" ? "Only one legal move." : mv.best === mv.cell ? "The best move available." : `${where(mv.best)} was better.`}</p>
+            )}
             {!cur ? <p className="note">An empty board. X always moves first.</p> : cur.by === "human" ? <p className="note">Your move, {g.game === "connect4" ? "column" : "cell"} {cur.cell + 1}.</p> : (
               <>
                 <p className="why">{REASONS[cur.reason ?? "solid"] ?? REASONS.solid}</p>
@@ -66,6 +152,7 @@ function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => v
           </section>
         </div>
       </div>
+      {review && <ReviewPanel review={review} g={g} step={step} onStep={setStep} />}
     </>
   );
 }
