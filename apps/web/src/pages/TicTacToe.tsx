@@ -3,6 +3,7 @@ import { recordGame, tttMove, type Agent, type Level, type MoveLog, type MoveRes
 import { Mark } from "../components/Mark";
 import { addDecision, clearDecisions } from "../decisions";
 import { REASONS } from "../reasons";
+import { setReplayTarget } from "../replayTarget";
 import { Seg } from "../components/Seg";
 import { useSettings } from "../settings";
 
@@ -57,11 +58,19 @@ export default function TicTacToe() {
 
   const label = agent === "search" ? `Search AI · ${level}` : agent === "learner" ? `Learning AI · ${version}` : "Reflex AI";
 
-  useEffect(() => {
-    if (!over || recorded.current || moves.length === 0) return;
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const save = () => {
     recorded.current = true;
-    recordGame({ agent, label, human_mark: human, moves }).then(() => clearDecisions()).catch(() => { recorded.current = false; });
-  }, [over, moves]);
+    setSaveFailed(false);
+    recordGame({ agent, label, human_mark: human, moves }).then((s) => { setSavedId(s.id); clearDecisions(); }).catch(() => { recorded.current = false; setSaveFailed(true); });
+  };
+  useEffect(() => { if (over && !recorded.current && moves.length > 0) save(); }, [over, moves]);
+  const goAnalyse = () => {
+    if (!savedId) return;
+    setReplayTarget({ id: savedId, analyse: true });
+    window.location.hash = "#/history";
+  };
 
   async function aiTurn(b: number[], aiMark: number) {
     const id = ++gen.current;
@@ -86,7 +95,7 @@ export default function TicTacToe() {
   function newGame(mark: 1 | 2 = human) {
     gen.current++;
     setBoard(EMPTY); setInfo(null); setHint(null); setError(""); setDismissed(false); setBusy(false);
-    setMoves([]); recorded.current = false; clearDecisions();
+    setMoves([]); recorded.current = false; clearDecisions(); setSavedId(null); setSaveFailed(false);
     if (mark === 2) void aiTurn(EMPTY, 1);
   }
 
@@ -151,7 +160,7 @@ export default function TicTacToe() {
               onChange={(m) => { setHuman(m as 1 | 2); newGame(m as 1 | 2); }} />
             <div className="row">
               <button className="btn primary" onClick={() => newGame()}>New game</button>
-              <button className="btn" onClick={getHint} disabled={busy || over || !humanTurn}>Show a hint</button>
+              {over ? <button className="btn" onClick={goAnalyse} disabled={!savedId}>Analyse game</button> : <button className="btn" onClick={getHint} disabled={busy || !humanTurn}>Show a hint</button>}
             </div>
             {error && (
               <p className="err" role="alert">{error}{" "}
@@ -182,7 +191,10 @@ export default function TicTacToe() {
             <h2 id="res">{status}</h2>
             <p className="note">{win ? (win.mark === human ? "Nicely played." : "The engine found the line first.") : "Neither side could force a win."}</p>
             <div className="row">
-              <button className="btn primary" onClick={() => newGame()}>Play again</button>
+              {savedId ? <button className="btn primary" onClick={goAnalyse}>Analyse game</button>
+                : saveFailed ? <button className="btn primary" onClick={save}>Retry saving</button>
+                : <button className="btn primary loading" disabled>Saving game…</button>}
+              <button className="btn" onClick={() => newGame()}>Play again</button>
               <button className="btn" onClick={() => setDismissed(true)}>Review board</button>
             </div>
           </div>

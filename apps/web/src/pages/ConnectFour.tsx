@@ -3,6 +3,7 @@ import { c4Move, recordC4, type C4Result, type Evaluation, type Level, type Move
 import { buildGrid, C4Board, findFour, ROWS } from "../components/C4Board";
 import { Seg } from "../components/Seg";
 import { REASONS } from "../reasons";
+import { setReplayTarget } from "../replayTarget";
 import { useSettings } from "../settings";
 
 const LEVELS: { id: Level; label: string }[] = [
@@ -41,11 +42,19 @@ export default function ConnectFour() {
   const humanTurn = (moves.length % 2 === 0 ? 1 : 2) === human;
   const label = `Search AI · ${level}${evaluation === "learned" ? " · learned eval" : ""}`;
 
-  useEffect(() => {
-    if (!over || recorded.current || log.length === 0) return;
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const save = () => {
     recorded.current = true;
-    recordC4({ agent: "search", label, human_mark: human, moves: log }).catch(() => { recorded.current = false; });
-  }, [over, log]);
+    setSaveFailed(false);
+    recordC4({ agent: "search", label, human_mark: human, moves: log }).then((s) => { setSavedId(s.id); }).catch(() => { recorded.current = false; setSaveFailed(true); });
+  };
+  useEffect(() => { if (over && !recorded.current && log.length > 0) save(); }, [over, log]);
+  const goAnalyse = () => {
+    if (!savedId) return;
+    setReplayTarget({ id: savedId, analyse: true });
+    window.location.hash = "#/history";
+  };
 
   async function aiTurn(current: MoveLog[]) {
     const id = ++gen.current;
@@ -65,7 +74,7 @@ export default function ConnectFour() {
   function newGame(mark: 1 | 2 = human) {
     gen.current++;
     setLog([]); setInfo(null); setHint(null); setError(""); setDismissed(false); setBusy(false);
-    recorded.current = false;
+    recorded.current = false; setSavedId(null); setSaveFailed(false);
     if (mark === 2) void aiTurn([]);
   }
 
@@ -109,7 +118,7 @@ export default function ConnectFour() {
               onChange={(m) => { setHuman(m as 1 | 2); newGame(m as 1 | 2); }} />
             <div className="row">
               <button className="btn primary" onClick={() => newGame()}>New game</button>
-              <button className="btn" onClick={getHint} disabled={busy || over || !humanTurn}>Show a hint</button>
+              {over ? <button className="btn" onClick={goAnalyse} disabled={!savedId}>Analyse game</button> : <button className="btn" onClick={getHint} disabled={busy || !humanTurn}>Show a hint</button>}
             </div>
             {error && (
               <p className="err" role="alert">{error}{" "}
@@ -136,7 +145,10 @@ export default function ConnectFour() {
             <h2 id="res">{status}</h2>
             <p className="note">{four ? (four.mark === human ? "Nicely played." : "The engine found the line first.") : "The board is full."}</p>
             <div className="row">
-              <button className="btn primary" onClick={() => newGame()}>Play again</button>
+              {savedId ? <button className="btn primary" onClick={goAnalyse}>Analyse game</button>
+                : saveFailed ? <button className="btn primary" onClick={save}>Retry saving</button>
+                : <button className="btn primary loading" disabled>Saving game…</button>}
+              <button className="btn" onClick={() => newGame()}>Play again</button>
               <button className="btn" onClick={() => setDismissed(true)}>Review board</button>
             </div>
           </div>

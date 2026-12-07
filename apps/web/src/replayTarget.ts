@@ -1,7 +1,8 @@
-// Lets the Inspector open a specific game (and move) in the History replay.
-let target: { id: string; ply?: number } | null = null;
+// Lets other pages open a specific game (and move) in the History replay, optionally starting the analysis.
+export interface ReplayTarget { id: string; ply?: number; analyse?: boolean }
+let target: ReplayTarget | null = null;
 
-export const setReplayTarget = (t: { id: string; ply?: number }) => { target = t; };
+export const setReplayTarget = (t: ReplayTarget) => { target = t; };
 export const takeReplayTarget = () => {
   const t = target;
   target = null;

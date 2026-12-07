@@ -1,0 +1,130 @@
+"""Responsive smoke test: loads every page at phone, tablet and desktop widths and reports horizontal overflow,
+console errors and broken requests. It also exercises the mobile menu and the post-game analysis, saving screenshots.
+
+    python qa/responsive_check.py WEB_URL API_URL [SCREENSHOT_DIR]
+
+Needs the Playwright package with Chromium, and an API that allows WEB_URL as an origin. It seeds a guest player
+with one finished game of each kind, so History, Replay, Analysis and the Inspector have something to show.
+"""
+import json
+import sys
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+WEB, API = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/")
+OUT = Path(sys.argv[3] if len(sys.argv) > 3 else "qa-screenshots")
+OUT.mkdir(parents=True, exist_ok=True)
+ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector"]
+VIEWPORTS = {"phone": (390, 844), "tablet": (820, 1180), "desktop": (1280, 800)}
+OVERFLOW = """() => {
+  const w = document.documentElement.clientWidth, bad = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    if (r.width > 0 && r.right > w + 1 && cs.visibility !== 'hidden' && cs.position !== 'fixed' && !el.closest('.scroll, .side'))
+      bad.push(el.tagName.toLowerCase() + '.' + String(el.className).slice(0, 40) + ' right=' + Math.round(r.right));
+  }
+  return { scrollW: document.documentElement.scrollWidth, clientW: w, bad: bad.slice(0, 6) };
+}"""
+
+
+def call(path: str, body: dict | None = None, token: str | None = None) -> dict:
+    req = urllib.request.Request(API + path, data=json.dumps(body).encode() if body is not None else None, method="POST" if body is not None or path == "/auth/guest" else "GET")
+    req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    return json.load(urllib.request.urlopen(req))
+
+
+def seed() -> str:
+    token = call("/auth/guest", {})["token"]
+    alt = lambda cells: [{"cell": c, "by": "human" if i % 2 == 0 else "ai", "nodes": 20, "time_ms": 1.2, "reason": "solid"} for i, c in enumerate(cells)]  # noqa: E731
+    call("/history/tictactoe", {"agent": "search", "label": "Search AI · hard", "human_mark": 1, "moves": alt([0, 4, 1, 2, 3, 6])}, token)
+    call("/history/connect4", {"agent": "search", "label": "Search AI · medium", "human_mark": 1, "moves": alt([0, 3, 0, 3, 1, 3, 1, 3])}, token)
+    return token
+
+
+def play_to_analysis(page, tag: str, route: str, move_selector: str, via_dialog: bool) -> int:
+    """Play a real game to the end through the UI, then open the analysis from the game screen."""
+    page.goto(f"{WEB}/#/")
+    page.wait_for_timeout(300)
+    page.goto(f"{WEB}/#{route}")
+    page.wait_for_timeout(700)
+    for _ in range(80):
+        if page.locator(".dialog").count():
+            break
+        enabled = page.locator(move_selector + ":not([disabled])")
+        if enabled.count():
+            enabled.first.click()
+        page.wait_for_timeout(450)
+    page.wait_for_selector(".dialog button:has-text('Analyse game'):not([disabled])", timeout=20000)
+    page.screenshot(path=str(OUT / f"{tag}-game-over.png"))
+    if via_dialog:
+        page.click(".dialog button:has-text('Analyse game')")
+    else:  # dismiss the dialog, then use the button that stays on the game screen
+        page.click(".dialog button:has-text('Review board')")
+        page.wait_for_timeout(300)
+        page.click(".side-cards button:has-text('Analyse game')")
+    page.wait_for_selector(".review-anchor", timeout=40000)
+    page.wait_for_timeout(1500)
+    r = page.evaluate(OVERFLOW)
+    bad = bool(r["scrollW"] > r["clientW"] + 1 or r["bad"])
+    print(f"{tag:30s} {'OVERFLOW ' + str(r) if bad else 'ok'}")
+    return int(bad)
+
+
+def main() -> int:
+    token, problems = seed(), 0
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for name, (w, h) in VIEWPORTS.items():
+            ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=2 if name == "phone" else 1, is_mobile=name == "phone", has_touch=name == "phone")
+            ctx.add_init_script(f"localStorage.setItem('auth.token', {json.dumps(token)}); localStorage.setItem('settings.v1', JSON.stringify({{presenter: true, motion: 'full'}}));")
+            page, errors = ctx.new_page(), []
+            page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
+            page.on("console", lambda m: errors.append(f"console: {m.text[:120]}") if m.type == "error" and "ERR_NAME_NOT_RESOLVED" not in m.text else None)
+            page.on("requestfailed", lambda r: errors.append(f"request failed: {r.url[-60:]}") if "fonts.g" not in r.url else None)
+            for route in ROUTES:
+                page.goto(f"{WEB}/#{route}")
+                page.wait_for_timeout(900)
+                r = page.evaluate(OVERFLOW)
+                flag = r["scrollW"] > r["clientW"] + 1 or r["bad"]
+                problems += bool(flag)
+                print(f"{name:8s} {route:11s} {'OVERFLOW ' + str(r) if flag else 'ok'}")
+            if name == "phone":
+                page.goto(f"{WEB}/#/")
+                page.wait_for_timeout(500)
+                page.click("button[aria-label='Open menu']")
+                page.wait_for_timeout(400)
+                page.screenshot(path=str(OUT / "phone-menu.png"))
+                page.click("a[href='#/history']")
+                page.wait_for_timeout(500)
+            for label, index in (("tictactoe", 1), ("connect4", 0)):  # newest first: Connect Four was saved last
+                page.goto(f"{WEB}/#/")  # leave History first so its list remounts
+                page.wait_for_timeout(300)
+                page.goto(f"{WEB}/#/history")
+                page.wait_for_timeout(900)
+                page.locator("button", has_text="Replay").nth(index).click()
+                page.wait_for_timeout(500)
+                page.click("button:has-text('Analyse this game')")
+                page.wait_for_selector(".review-anchor", timeout=30000)
+                page.wait_for_timeout(1800)
+                r = page.evaluate(OVERFLOW)
+                problems += bool(r["scrollW"] > r["clientW"] + 1 or r["bad"])
+                print(f"{name:8s} analysis-{label:9s} {'OVERFLOW ' + str(r) if r['bad'] or r['scrollW'] > r['clientW'] + 1 else 'ok'}")
+                page.screenshot(path=str(OUT / f"{name}-analysis-{label}.png"), full_page=True)
+            if name in ("phone", "desktop"):
+                problems += play_to_analysis(page, f"{name}-tictactoe-flow", "/tictactoe", ".board .cell", via_dialog=True)
+                problems += play_to_analysis(page, f"{name}-tictactoe-flow-b", "/tictactoe", ".board .cell", via_dialog=False)
+            for e in dict.fromkeys(errors):
+                print(f"{name:8s} ERROR {e}")
+            problems += len(set(errors))
+            ctx.close()
+        browser.close()
+    print("PROBLEMS:", problems)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

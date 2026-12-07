@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { fetchGame, fetchHistory, fetchReview, fetchStats, type GameDetail, type GameSummary, type MoveReview, type Review, type Stats } from "../api";
 import { buildGrid, C4Board } from "../components/C4Board";
 import { Grid } from "../components/Grid";
 import { Mark } from "../components/Mark";
 import { REASONS } from "../reasons";
-import { takeReplayTarget } from "../replayTarget";
+import { useCountUp } from "../components/useCountUp";
+import { takeReplayTarget, type ReplayTarget } from "../replayTarget";
+import { useSettings } from "../settings";
 import { usePlayer } from "../session";
 
 const RESULT = { win: "Win", loss: "Loss", draw: "Draw" };
@@ -15,6 +17,22 @@ const tone = (l: string) => (l === "best" || l === "good" ? "var(--good)" : l ==
 const word = (p: number) => (p >= 0.9 ? "winning" : p >= 0.65 ? "better" : p >= 0.35 ? "level" : p >= 0.1 ? "worse" : "lost");
 const mover = (m: MoveReview) => (m.by === "human" ? [m.p_before, m.p_after] : [1 - m.p_before, 1 - m.p_after]);
 
+function Accuracy({ value }: { value: number }) {
+  const v = useCountUp(value);
+  return <p className="why">{v.toFixed(1)}% accuracy</p>;
+}
+
+function ReviewSkeleton({ game }: { game: string }) {
+  return (
+    <div className="stack" aria-busy="true" aria-label="Analysing the game">
+      <div className={`play review-row ${game === "connect4" ? "c4play" : ""}`}>
+        <div className="card skeleton" style={{ height: 112 }} /><div className="card skeleton" style={{ height: 112 }} />
+      </div>
+      <div className="card skeleton" style={{ height: 250 }} />
+    </div>
+  );
+}
+
 function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetail; step: number; onStep: (s: number) => void }) {
   const n = review.moves.length;
   const W = 520, H = 190, L = 34, R = 10, T = 10, B = 24;
@@ -24,24 +42,24 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
   const where = (c: number) => (g.game === "connect4" ? `column ${c + 1}` : `cell ${c + 1}`);
   return (
     <div className="stack">
-      <div className="mlgrid">
-        {(["human", "ai"] as const).map((side) => (
-          <section className="card" key={side}>
+      <div className={`play review-row ${g.game === "connect4" ? "c4play" : ""}`}>
+        {(["human", "ai"] as const).map((side, i) => (
+          <section className="card reveal" key={side} style={{ "--i": i } as CSSProperties}>
             <h2>{side === "human" ? "You" : g.label}</h2>
-            <p className="why">{review.summary[side].accuracy}% accuracy</p>
+            <Accuracy value={review.summary[side].accuracy} />
             <div className="chips">
               {ORDER.filter((l) => review.summary[side].counts[l] > 0).map((l) => <span key={l} className={`chip ${l}`}>{LABEL[l]}<em>{review.summary[side].counts[l]}</em></span>)}
             </div>
           </section>
         ))}
       </div>
-      <section className="card">
+      <section className="card reveal" style={{ "--i": 2 } as CSSProperties}>
         <h2>Your chances over the game</h2>
         <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Your chance of winning after each move, with best play from both sides">
           {[0, 0.5, 1].map((p) => <g key={p}><line className="grid" x1={L} x2={W - R} y1={sy(p)} y2={sy(p)} /><text className="ax" x={L - 6} y={sy(p) + 4} textAnchor="end">{Math.round(p * 100)}%</text></g>)}
-          <path className="ln a" d={pts.map((p, i) => `${i ? "L" : "M"}${sx(i)} ${sy(p)}`).join(" ")} />
+          <path className="ln a draw-in" pathLength={1} d={pts.map((p, i) => `${i ? "L" : "M"}${sx(i)} ${sy(p)}`).join(" ")} />
           {review.moves.map((m, i) => (
-            <circle key={m.ply} cx={sx(i + 1)} cy={sy(m.p_after)} r={m.ply + 1 === step ? 6.5 : 4} fill={tone(m.label)} stroke={m.ply + 1 === step ? "var(--text)" : "none"} strokeWidth="2" className="pt2" onClick={() => onStep(m.ply + 1)}>
+            <circle key={m.ply} cx={sx(i + 1)} cy={sy(m.p_after)} r={m.ply + 1 === step ? 6.5 : 4} fill={tone(m.label)} stroke={m.ply + 1 === step ? "var(--text)" : "none"} strokeWidth="2" className="pt2 pop" style={{ animationDelay: `${0.35 + i * 0.05}s` }} onClick={() => onStep(m.ply + 1)}>
               <title>{`Move ${m.ply + 1}: ${LABEL[m.label]}`}</title>
             </circle>
           ))}
@@ -49,7 +67,7 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
         <p className="legend"><i className="k" style={{ background: "var(--good)" }} />Best or good <i className="k" style={{ background: "var(--warn)" }} />Inaccuracy <i className="k" style={{ background: "var(--bad)" }} />Mistake or blunder · click a dot to jump to that move</p>
         <p className="note">Each point is your chance of winning with best play from both sides after that move{review.depth ? `, judged by an engine searching ${review.depth} moves ahead` : ", computed exactly"}.</p>
       </section>
-      <section className="card">
+      <section className="card reveal" style={{ "--i": 3 } as CSSProperties}>
         <h2>Critical moments</h2>
         {review.critical.length === 0 ? <p className="note">No move gave away much. A clean game.</p> : (
           <ul className="findings">
@@ -82,13 +100,18 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
   );
 }
 
-function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => void }) {
+function Replay({ id, ply, auto, onBack }: { id: string; ply?: number; auto?: boolean; onBack: () => void }) {
   const [g, setG] = useState<GameDetail | null>(null);
   const [step, setStep] = useState(0);
   const [review, setReview] = useState<Review | null>(null);
   const [reviewing, setReviewing] = useState<"idle" | "loading" | "error">("idle");
+  const panel = useRef<HTMLDivElement>(null);
+  const { s: settings } = useSettings();
   const analyse = () => { setReviewing("loading"); fetchReview(id).then((r) => { setReview(r); setReviewing("idle"); }).catch(() => setReviewing("error")); };
-  useEffect(() => { fetchGame(id).then((d) => { setG(d); setStep(ply === undefined ? d.moves.length : Math.min(d.moves.length, ply + 1)); }).catch(() => onBack()); }, [id, onBack]);
+  useEffect(() => {
+    if (review) panel.current?.scrollIntoView({ behavior: settings.motion === "reduced" ? "auto" : "smooth", block: "start" });
+  }, [review]);
+  useEffect(() => { fetchGame(id).then((d) => { setG(d); setStep(ply === undefined ? d.moves.length : Math.min(d.moves.length, ply + 1)); if (auto) analyse(); }).catch(() => onBack()); }, [id, onBack]);
   const n = g?.moves.length ?? 0;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -111,7 +134,7 @@ function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => v
     <>
       <div className="between"><h1>Replay</h1><button className="btn" onClick={onBack}>Back to history</button></div>
       <p className="sub">{g.label} · {RESULT[g.result]} · {new Date(g.created_at).toLocaleString()}</p>
-      <div className="play">
+      <div className={`play ${g.game === "connect4" ? "c4play" : ""}`}>
         {g.game === "connect4" ? (
           <div className="stage"><C4Board grid={buildGrid(g.moves.slice(0, step).map((m) => m.cell))} mine={g.human_mark} hint={bestCell} /></div>
         ) : (
@@ -132,9 +155,8 @@ function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => v
               <button className="btn" onClick={() => setStep(Math.min(n, step + 1))} disabled={step === n}>Next</button>
             </div>
             <p className="note">Tip: the arrow keys also step through the game.</p>
-            {!review && reviewing === "idle" && <div className="row"><button className="btn primary" onClick={analyse}>Analyse this game</button></div>}
-            {reviewing === "loading" && <p className="note">Analysing every move. The first time takes a few seconds.</p>}
-            {reviewing === "error" && <p className="err">Could not analyse this game. <button className="link" onClick={analyse}>Try again</button></p>}
+            {!review && reviewing !== "error" && <div className="row"><button className={`btn primary ${reviewing === "loading" ? "loading" : ""}`} onClick={analyse} disabled={reviewing === "loading"}>{reviewing === "loading" ? "Analysing…" : "Analyse this game"}</button></div>}
+                        {reviewing === "error" && <p className="err">Could not analyse this game. <button className="link" onClick={analyse}>Try again</button></p>}
           </section>
           <section className="card">
             <h2>{cur ? (cur.by === "ai" ? g.label : "You") : "Start"}</h2>
@@ -152,7 +174,8 @@ function Replay({ id, ply, onBack }: { id: string; ply?: number; onBack: () => v
           </section>
         </div>
       </div>
-      {review && <ReviewPanel review={review} g={g} step={step} onStep={setStep} />}
+      {reviewing === "loading" && <ReviewSkeleton game={g.game} />}
+      {review && <div ref={panel} className="review-anchor"><ReviewPanel review={review} g={g} step={step} onStep={setStep} /></div>}
     </>
   );
 }
@@ -161,7 +184,7 @@ export default function History() {
   const player = usePlayer();
   const [games, setGames] = useState<GameSummary[] | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [open, setOpen] = useState<{ id: string; ply?: number } | null>(() => takeReplayTarget());
+  const [open, setOpen] = useState<ReplayTarget | null>(() => takeReplayTarget());
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!player) return;
@@ -169,7 +192,7 @@ export default function History() {
     Promise.all([fetchHistory(), fetchStats()]).then(([g, s]) => { setGames(g); setStats(s); }).catch(() => setFailed(true));
   }, [player?.id]);
 
-  if (open) return <Replay id={open.id} ply={open.ply} onBack={() => setOpen(null)} />;
+  if (open) return <Replay id={open.id} ply={open.ply} auto={open.analyse} onBack={() => setOpen(null)} />;
   return (
     <>
       <h1>History</h1>

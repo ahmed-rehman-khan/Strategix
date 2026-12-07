@@ -25,6 +25,19 @@ function useRoute() {
   return route;
 }
 
+function Brand() {
+  return (
+    <a className="brand" href="#/">
+          <svg viewBox="0 0 28 28" width="32" height="32" aria-hidden="true">
+            <rect width="28" height="28" rx="8" fill="var(--panel-2)" stroke="var(--line-strong)" />
+            <path d="M14 7 8.5 15M14 7l5.5 8M8.5 15 6.5 21M8.5 15l2 6M19.5 15l-2 6M19.5 15l2 6" stroke="var(--ai)" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+            <circle cx="14" cy="7" r="2.6" fill="var(--human)" />
+          </svg>
+          Strategix
+        </a>
+  );
+}
+
 const SOON: { label: string; icon: IconName }[] = [
   { label: "Arena", icon: "trophy" },
   { label: "Profile", icon: "user" },
@@ -39,6 +52,16 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const footRef = useRef<HTMLDivElement>(null);
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => setNavOpen(false), [route]);
+  useEffect(() => { if (settingsOpen || authOpen) setNavOpen(false); }, [settingsOpen, authOpen]);
+  useEffect(() => {
+    document.body.style.overflow = navOpen ? "hidden" : "";
+    if (!navOpen) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setNavOpen(false); };
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("keydown", esc); document.body.style.overflow = ""; };
+  }, [navOpen]);
   useEffect(() => {
     if (!menuOpen) return;
     const away = (e: MouseEvent) => { if (!footRef.current?.contains(e.target as Node)) setMenuOpen(false); };
@@ -51,16 +74,19 @@ export default function App() {
 
   return (
     <div className="app">
-      <aside className="side">
-        <a className="brand" href="#/">
-          <svg viewBox="0 0 28 28" width="32" height="32" aria-hidden="true">
-            <rect width="28" height="28" rx="8" fill="var(--panel-2)" stroke="var(--line-strong)" />
-            <path d="M14 7 8.5 15M14 7l5.5 8M8.5 15 6.5 21M8.5 15l2 6M19.5 15l-2 6M19.5 15l2 6" stroke="var(--ai)" strokeWidth="1.6" strokeLinecap="round" fill="none" />
-            <circle cx="14" cy="7" r="2.6" fill="var(--human)" />
-          </svg>
-          Strategix
-        </a>
-        <nav className="nav" aria-label="Main">
+      <header className="topbar">
+        <button className="icon-btn" aria-label="Open menu" aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen(true)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+        <Brand />
+      </header>
+      {navOpen && <div className="nav-scrim" onClick={() => setNavOpen(false)} />}
+      <aside id="sidebar" className={`side ${navOpen ? "open" : ""}`}>
+        <div className="side-head">
+          <Brand />
+          <button className="icon-btn close" aria-label="Close menu" onClick={() => setNavOpen(false)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+        </div>
+        <nav className="nav" aria-label="Main" onClick={() => setNavOpen(false)}>
           <p className="grp">Play</p>
           <a className="item" href="#/" aria-current={["/", "/tictactoe", "/connect4"].includes(route) ? "page" : undefined}>
             <Icon name="play" />Games
