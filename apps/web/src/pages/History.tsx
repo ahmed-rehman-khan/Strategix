@@ -35,7 +35,7 @@ function ReviewSkeleton({ game }: { game: string }) {
 
 function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetail; step: number; onStep: (s: number) => void }) {
   const n = review.moves.length;
-  const W = 520, H = 190, L = 34, R = 10, T = 10, B = 24;
+  const W = 520, H = 190, L = 44, R = 10, T = 10, B = 24;
   const sx = (i: number) => L + (i / n) * (W - L - R);
   const sy = (p: number) => T + (1 - p) * (H - T - B);
   const pts = [review.moves[0].p_before, ...review.moves.map((m) => m.p_after)];

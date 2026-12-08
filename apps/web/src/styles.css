@@ -295,4 +295,19 @@ button, a, .cell, .c4col, input[type="range"] { touch-action: manipulation; }
 .c4play { grid-template-columns: minmax(320px, min(50%, 560px)) minmax(0, 1fr); }
 @media (max-width: 860px) { .play, .c4play { grid-template-columns: minmax(0, 1fr); } }
 
-@media (max-width: 760px) { .chart .ax { font-size: 17px; } .chart .pt2, .chart .dot { stroke-width: 0; } }
+@media (max-width: 760px) { .chart .ax { font-size: 14px; } .chart .pt2, .chart .dot { stroke-width: 0; } }
+
+/* ---- Arena ---- */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: start; margin-top: .8rem; }
+.vs { align-self: center; padding-top: 1.2rem; color: var(--muted); font: 700 .9rem var(--display); }
+select.input { appearance: auto; }
+.hint { display: block; margin-top: .35rem; font-weight: 400; font-size: .8rem; color: var(--muted); }
+.progress { height: 6px; margin-top: 1rem; border-radius: 3px; background: var(--panel-2); overflow: hidden; } .progress i { display: block; height: 100%; background: var(--accent); transition: width .25s ease; }
+.scoreboard { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; text-align: center; } .scoreboard b { display: block; font: 700 2rem var(--mono); } .scoreboard span { font-size: .8rem; color: var(--muted); }
+.stackbar { display: flex; height: 12px; margin-top: 1rem; border-radius: 6px; overflow: hidden; background: var(--bg); } .stackbar i { display: block; height: 100%; transition: width .3s ease; }
+.stackbar .w, .form .w { background: var(--good); } .stackbar .d, .form .d { background: var(--warn); } .stackbar .l, .form .l { background: var(--bad); }
+.form { display: flex; flex-wrap: wrap; gap: 3px; margin-top: .5rem; } .form i { width: 10px; height: 10px; border-radius: 2px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .5rem 1rem; margin-top: 1rem; }
+.barcell { width: 38%; } .barcell .track { display: block; }
+.matrix th { font-size: .72rem; text-align: center; } .matrix .mcell { text-align: center; }
+@media (max-width: 760px) { .pair { grid-template-columns: minmax(0, 1fr); } .vs { padding: 0; } .scoreboard b { font-size: 1.5rem; } }

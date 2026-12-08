@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.api.arena import router as arena_router
 from app.api.auth import router as auth_router
 from app.api.connect4 import router as c4_router
 from app.api.health import router as health_router
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(ttt_router)
     app.include_router(c4_router)
+    app.include_router(arena_router)
     app.include_router(auth_router)
     app.include_router(history_router)
     app.include_router(lab_router)

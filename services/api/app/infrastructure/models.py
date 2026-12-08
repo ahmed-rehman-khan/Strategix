@@ -46,6 +46,18 @@ class Analysis(Base):
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+class ArenaRun(Base):
+    """A saved Arena result: a head-to-head match or a round-robin tournament."""
+    __tablename__ = "arena_runs"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    player_id: Mapped[str] = mapped_column(ForeignKey("players.id"), index=True)
+    game: Mapped[str] = mapped_column(String(20))
+    kind: Mapped[str] = mapped_column(String(12))
+    created_at: Mapped[datetime] = mapped_column(default=_now, index=True)
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class Move(Base):
     __tablename__ = "moves"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)

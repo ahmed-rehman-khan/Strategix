@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 WEB, API = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/")
 OUT = Path(sys.argv[3] if len(sys.argv) > 3 else "qa-screenshots")
 OUT.mkdir(parents=True, exist_ok=True)
-ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector"]
+ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena"]
 VIEWPORTS = {"phone": (390, 844), "tablet": (820, 1180), "desktop": (1280, 800)}
 OVERFLOW = """() => {
   const w = document.documentElement.clientWidth, bad = [];
@@ -74,6 +74,42 @@ def play_to_analysis(page, tag: str, route: str, move_selector: str, via_dialog:
     return int(bad)
 
 
+def arena_flow(page, tag: str) -> int:
+    """Run a real head-to-head match and a tournament, save both, and re-open a saved run."""
+    problems = 0
+    page.goto(f"{WEB}/#/")
+    page.wait_for_timeout(300)
+    page.goto(f"{WEB}/#/arena")
+    page.wait_for_timeout(900)
+    page.locator(".seg[aria-label='Games'] button", has_text="20").click()
+    page.click("button:has-text('Start match')")
+    page.wait_for_selector(".scoreboard", timeout=60000)
+    page.wait_for_selector("button:has-text('Save this run')", timeout=90000)
+    page.click("button:has-text('Save this run')")
+    page.wait_for_selector(".chip:has-text('Saved')")
+    page.wait_for_timeout(1200)
+    page.screenshot(path=str(OUT / f"{tag}-arena-match.png"), full_page=True)
+    r = page.evaluate(OVERFLOW)
+    problems += bool(r["scrollW"] > r["clientW"] + 1 or r["bad"])
+    print(f"{tag + '-arena-match':30s} {'OVERFLOW ' + str(r) if r['bad'] or r['scrollW'] > r['clientW'] + 1 else 'ok'}")
+    page.click(".seg[aria-label='Mode'] button:has-text('Tournament')")
+    page.wait_for_timeout(400)
+    page.locator(".seg[aria-label='Games per pairing'] button", has_text="10").first.click()
+    page.click("button:has-text('Start tournament')")
+    page.wait_for_selector("h2:has-text('Leaderboard')", timeout=90000)
+    page.wait_for_selector("button:has-text('Save this run')", timeout=120000)
+    page.click("button:has-text('Save this run')")
+    page.wait_for_selector(".chip:has-text('Saved')")
+    page.wait_for_timeout(1200)
+    page.screenshot(path=str(OUT / f"{tag}-arena-tournament.png"), full_page=True)
+    r = page.evaluate(OVERFLOW)
+    problems += bool(r["scrollW"] > r["clientW"] + 1 or r["bad"])
+    print(f"{tag + '-arena-tournament':30s} {'OVERFLOW ' + str(r) if r['bad'] or r['scrollW'] > r['clientW'] + 1 else 'ok'}")
+    page.locator(".entry button:has-text('View')").first.click()  # re-open a saved run
+    page.wait_for_selector("h2:has-text('Leaderboard'), .scoreboard", timeout=10000)
+    return problems
+
+
 def main() -> int:
     token, problems = seed(), 0
     with sync_playwright() as p:
@@ -116,6 +152,7 @@ def main() -> int:
                 page.screenshot(path=str(OUT / f"{name}-analysis-{label}.png"), full_page=True)
             if name in ("phone", "desktop"):
                 problems += play_to_analysis(page, f"{name}-tictactoe-flow", "/tictactoe", ".board .cell", via_dialog=True)
+                problems += arena_flow(page, name)
                 problems += play_to_analysis(page, f"{name}-tictactoe-flow-b", "/tictactoe", ".board .cell", via_dialog=False)
             for e in dict.fromkeys(errors):
                 print(f"{name:8s} ERROR {e}")
