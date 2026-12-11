@@ -23,6 +23,19 @@ def test_every_agent_is_listed_and_buildable() -> None:
             assert spec.build(random.Random(1)) is not None
 
 
+def test_every_game_is_recorded_move_by_move() -> None:
+    from app.domain.games.tictactoe import TicTacToe, winner
+
+    r = play("tictactoe", "search-hard", "random", 4)
+    for g in r["results"]:
+        assert len(g["moves"]) == g["plies"] and g["opening"] == 1
+        state = TicTacToe().initial_state()
+        for m in g["moves"]:
+            state = TicTacToe().apply(state, m)  # replays legally
+        assert (winner(state.board) == 0) == (g["score"] == 0.5)
+    assert len(r["a"]["ms"]) == r["a"]["moves"] and len(r["b"]["nodes"]) == r["b"]["moves"]
+
+
 def test_stronger_agents_beat_weaker_ones_in_both_games() -> None:
     ttt = play("tictactoe", "search-hard", "random", 20)
     assert ttt["played"] == 20 and all(r["score"] >= 0.5 for r in ttt["results"])  # perfect play never loses
@@ -50,8 +63,9 @@ def test_ratings_recover_the_order_and_elo_maths() -> None:
     assert [r["id"] for r in ranked] == ["x", "y", "z"] and abs(sum(r["elo"] for r in ranked) / 3 - 1500) < 1e-6
     assert all(0 <= r["points"] / r["games"] <= 1 for r in ranked) and ranked[0]["games"] == 40 and ranked[0]["points"] == 39
     assert abs(elo_gap(0.5)) < 1e-9 and elo_gap(0.76) > 100 and wilson(5, 10)[0] < 0.5 < wilson(5, 10)[1]
-    res = client.post("/arena/ratings", json={"agents": ["x", "y", "z"], "records": records})
-    assert res.json()[0]["id"] == "x"
+    res = client.post("/arena/ratings", json={"agents": ["x", "y", "z"], "records": records, "bootstrap": 100})
+    top = res.json()[0]
+    assert top["id"] == "x" and top["lo"] <= top["elo"] + 60 and top["lo"] < top["hi"]  # an interval, not a point
     assert client.post("/arena/ratings", json={"agents": ["x", "y"], "records": [{"a": "x", "b": "q", "wins_a": 1, "draws": 0, "wins_b": 0}]}).status_code == 422
 
 

@@ -87,6 +87,8 @@ def arena_flow(page, tag: str) -> int:
     page.wait_for_selector("button:has-text('Save this run')", timeout=90000)
     page.click("button:has-text('Save this run')")
     page.wait_for_selector(".chip:has-text('Saved')")
+    page.wait_for_selector(".viewer .gcell")
+    page.locator(".viewer .gcell").nth(2).click()  # open a game in the viewer
     page.wait_for_timeout(1200)
     page.screenshot(path=str(OUT / f"{tag}-arena-match.png"), full_page=True)
     r = page.evaluate(OVERFLOW)
@@ -106,7 +108,8 @@ def arena_flow(page, tag: str) -> int:
     problems += bool(r["scrollW"] > r["clientW"] + 1 or r["bad"])
     print(f"{tag + '-arena-tournament':30s} {'OVERFLOW ' + str(r) if r['bad'] or r['scrollW'] > r['clientW'] + 1 else 'ok'}")
     page.locator(".entry button:has-text('View')").first.click()  # re-open a saved run
-    page.wait_for_selector("h2:has-text('Leaderboard'), .scoreboard", timeout=10000)
+    page.wait_for_selector(".banner", timeout=10000)  # a saved run must announce itself
+    page.screenshot(path=str(OUT / f"{tag}-arena-saved.png"))
     return problems
 
 

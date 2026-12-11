@@ -177,15 +177,15 @@ export const fetchReview = (id: string) => request<Review>(`/history/${id}/analy
 
 export type ArenaGame = "tictactoe" | "connect4";
 export interface ArenaAgent { id: string; label: string; family: string; note: string; slow: boolean }
-export interface ArenaSide { label: string; moves: number; avg_ms: number; avg_nodes: number; total_ms: number; total_nodes: number }
-export interface ArenaPlay { played: number; results: { index: number; a_first: boolean; score: number; plies: number }[]; a: ArenaSide; b: ArenaSide }
+export interface ArenaSide { label: string; moves: number; avg_ms: number; avg_nodes: number; total_ms: number; total_nodes: number; ms: number[]; nodes: number[] }
+export interface ArenaPlay { played: number; results: { index: number; a_first: boolean; score: number; plies: number; moves: number[]; opening: number }[]; a: ArenaSide; b: ArenaSide }
 export interface ArenaRecord { a: string; b: string; wins_a: number; draws: number; wins_b: number }
-export interface ArenaRating { id: string; elo: number; points: number; games: number }
+export interface ArenaRating { id: string; elo: number; lo: number; hi: number; points: number; games: number }
 export interface ArenaRunSummary { id: number; game: ArenaGame; kind: "match" | "tournament"; created_at: string; summary: Record<string, unknown> }
 export interface ArenaRun extends ArenaRunSummary { data: Record<string, unknown> }
 export const fetchArenaAgents = (game: ArenaGame) => request<ArenaAgent[]>(`/arena/agents?game=${game}`);
 export const arenaPlay = (p: { game: ArenaGame; a: string; b: string; games: number; seed: number; offset: number }) => request<ArenaPlay>("/arena/play", post(p));
-export const arenaRatings = (agents: string[], records: ArenaRecord[]) => request<ArenaRating[]>("/arena/ratings", post({ agents, records }));
+export const arenaRatings = (agents: string[], records: ArenaRecord[], bootstrap = 0) => request<ArenaRating[]>("/arena/ratings", post({ agents, records, bootstrap }));
 export const saveArenaRun = (body: { game: ArenaGame; kind: "match" | "tournament"; summary: Record<string, unknown>; data: Record<string, unknown> }) =>
   request<ArenaRunSummary>("/arena/runs", post(body));
 export const fetchArenaRuns = () => request<ArenaRunSummary[]>("/arena/runs");

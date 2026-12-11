@@ -51,13 +51,14 @@ class Record(BaseModel):
 class RatingRequest(BaseModel):
     agents: list[str] = Field(min_length=2, max_length=12)
     records: list[Record] = Field(max_length=80)
+    bootstrap: int = Field(0, ge=0, le=300)
 
 
 @router.post("/ratings")
 def rate(req: RatingRequest) -> list[dict[str, Any]]:
     if any(r.a not in req.agents or r.b not in req.agents or r.a == r.b for r in req.records):
         raise HTTPException(422, "Records must be between two different listed agents.")
-    return ratings(req.agents, [r.model_dump() for r in req.records])
+    return ratings(req.agents, [r.model_dump() for r in req.records], req.bootstrap)
 
 
 class RunIn(BaseModel):

@@ -21,16 +21,9 @@ def wilson(points: float, n: int, z: float = 1.96) -> tuple[float, float]:
     return max(0.0, centre - half), min(1.0, centre + half)
 
 
-def ratings(ids: list[str], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`records` hold {a, b, wins_a, draws, wins_b}. Returns agents sorted by rating, best first."""
-    n, index = len(ids), {a: i for i, a in enumerate(ids)}
-    points = np.zeros((n, n))  # points[i, j]: what i scored against j
-    for r in records:
-        i, j = index[r["a"]], index[r["b"]]
-        points[i, j] += r["wins_a"] + 0.5 * r["draws"]
-        points[j, i] += r["wins_b"] + 0.5 * r["draws"]
-    games = points.sum(1) + 0.0
-    played = (points + points.T).sum(1)  # every game gives exactly one point, split between its two players
+def _fit(points: np.ndarray) -> np.ndarray:
+    """Bradley-Terry strengths on the Elo scale from a matrix of points scored (row against column)."""
+    n = len(points)
     points = points + 0.5 * (1 - np.eye(n))  # half a point against everyone keeps every rating finite
     meetings = points + points.T
     g = np.ones(n)
@@ -41,6 +34,39 @@ def ratings(ids: list[str], records: list[dict[str, Any]]) -> list[dict[str, Any
         g = new
         if done:
             break
-    elo = 1500 + 400 * np.log10(g)
-    out = [{"id": a, "elo": round(float(elo[i]), 1), "points": float(games[i]), "games": int(round(played[i]))} for a, i in index.items()]
+    return 1500 + 400 * np.log10(g)
+
+
+def ratings(ids: list[str], records: list[dict[str, Any]], bootstrap: int = 0, seed: int = 1) -> list[dict[str, Any]]:
+    """`records` hold {a, b, wins_a, draws, wins_b}. Returns agents sorted by rating, best first.
+
+    With `bootstrap` > 0 every pairing is resampled that many times and the 5th and 95th percentile of each
+    rating are returned as `lo` and `hi`: how much the ratings could move if the same games were played again.
+    """
+    n, index = len(ids), {a: i for i, a in enumerate(ids)}
+    points = np.zeros((n, n))  # points[i, j]: what i scored against j
+    for r in records:
+        i, j = index[r["a"]], index[r["b"]]
+        points[i, j] += r["wins_a"] + 0.5 * r["draws"]
+        points[j, i] += r["wins_b"] + 0.5 * r["draws"]
+    games = points.sum(1)
+    played = (points + points.T).sum(1)  # every game gives exactly one point, split between its two players
+    elo = _fit(points)
+    lo = hi = elo
+    if bootstrap:
+        rng, samples = np.random.default_rng(seed), []
+        for _ in range(bootstrap):
+            p = np.zeros((n, n))
+            for r in records:
+                total = r["wins_a"] + r["draws"] + r["wins_b"]
+                if not total:
+                    continue
+                wa, d, wb = rng.multinomial(total, [r["wins_a"] / total, r["draws"] / total, r["wins_b"] / total])
+                i, j = index[r["a"]], index[r["b"]]
+                p[i, j] += wa + 0.5 * d
+                p[j, i] += wb + 0.5 * d
+            samples.append(_fit(p))
+        lo, hi = np.percentile(samples, 5, axis=0), np.percentile(samples, 95, axis=0)
+    out = [{"id": a, "elo": round(float(elo[i]), 1), "lo": round(float(lo[i]), 1), "hi": round(float(hi[i]), 1),
+            "points": float(games[i]), "games": int(round(played[i]))} for a, i in index.items()]
     return sorted(out, key=lambda r: -r["elo"])

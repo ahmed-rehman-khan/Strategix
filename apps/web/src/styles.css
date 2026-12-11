@@ -311,3 +311,33 @@ select.input { appearance: auto; }
 .barcell { width: 38%; } .barcell .track { display: block; }
 .matrix th { font-size: .72rem; text-align: center; } .matrix .mcell { text-align: center; }
 @media (max-width: 760px) { .pair { grid-template-columns: minmax(0, 1fr); } .vs { padding: 0; } .scoreboard b { font-size: 1.5rem; } }
+
+/* ---- Arena polish ---- */
+.ctrl > .seg, .ctrl > .seg + .seg, .toolbar > .seg { margin-top: 0; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; } .toolbar > .seg { flex: none; }
+.banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px; padding: 16px 20px; border: 1px solid var(--accent); border-radius: 16px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); animation: rise .35s ease both; }
+.banner b { display: block; font: 700 1rem var(--display); } .banner span { display: block; margin-top: .2rem; font-size: .85rem; color: var(--muted); } .banner .row { margin-top: 0; }
+.versus { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: stretch; margin-top: 1rem; }
+.versus .vs { align-self: center; padding: 0; }
+.player { padding: 14px 16px; border-radius: 14px; background: var(--panel-2); border-left: 4px solid var(--muted); } .player.a { border-left-color: var(--human); } .player.b { border-left-color: var(--accent); }
+.player-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: .6rem; } .player .input { margin-top: 0; } .player .note { margin: .6rem 0 0; }
+.badge { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; font: 700 .8rem var(--display); color: var(--on-accent); background: var(--muted); } .player.a .badge { background: var(--human); } .player.b .badge { background: var(--accent); }
+.k.pa { background: var(--human); } .k.pb { background: var(--accent); } .k.pd { background: var(--muted); }
+.scoreboard .pa b { color: var(--human); } .scoreboard .pb b { color: var(--accent); } .scoreboard .pd b { color: var(--muted); }
+.stackbar .a { background: var(--human); } .stackbar .d { background: var(--muted); } .stackbar .b { background: var(--accent); }
+.kpi small { display: block; margin-top: .25rem; font-size: .72rem; color: var(--muted); }
+.gridpick { display: flex; flex-wrap: wrap; gap: 4px; max-height: 136px; padding: 4px; margin-top: .8rem; overflow: auto; }
+.gcell { width: 30px; height: 30px; border: 0; border-radius: 6px; font: 700 .66rem var(--mono); color: var(--on-accent); cursor: pointer; }
+.gcell.pa { background: var(--human); } .gcell.pb { background: var(--accent); } .gcell.pd { background: var(--muted); } .gcell.on { outline: 2px solid var(--text); outline-offset: 2px; }
+.viewer-main { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 24px; margin-top: 1rem; align-items: start; }
+.viewer-board .board { transform: none; box-shadow: var(--sh); } .viewer-board .board.flat { max-width: 300px; } .viewer-board .c4 { box-shadow: var(--sh); }
+.movelist { display: flex; flex-wrap: wrap; gap: 4px; }
+.mv { padding: .22rem .55rem; border: 0; border-radius: 6px; background: var(--panel-2); color: var(--text); font: 600 .72rem var(--mono); cursor: pointer; }
+.mv.pa { box-shadow: inset 3px 0 0 var(--human); } .mv.pb { box-shadow: inset 3px 0 0 var(--accent); } .mv.rand { opacity: .6; } .mv.on { background: var(--line-strong); }
+.barcell .track { position: relative; overflow: visible; } .whisker { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--text); border-right: 2px solid var(--text); opacity: .55; }
+.matrix .mcell.click { cursor: pointer; } .matrix .mcell.click:hover { filter: brightness(1.15); } .matrix .mcell.sig { font-weight: 700; box-shadow: inset 0 0 0 1px var(--text); }
+@media (max-width: 760px) { .versus, .viewer-main { grid-template-columns: minmax(0, 1fr); } }
+
+.kpis.six { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
+.mlgrid > .wide { grid-column: 1 / -1; }
+.legend .lg { display: inline-flex; align-items: center; gap: .4rem; margin-right: .9rem; white-space: nowrap; }

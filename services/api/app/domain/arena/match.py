@@ -20,6 +20,7 @@ def play_games(game_id: str, a_id: str, b_id: str, games: int, seed: int, offset
     opening = 1 if game_id == "tictactoe" else 2
     rng = random.Random(seed * 1_000_003 + offset)
     totals = {"a": [0, 0.0, 0], "b": [0, 0.0, 0]}  # moves, milliseconds, positions searched
+    per_move: dict[str, dict[str, list[float]]] = {"a": {"ms": [], "nodes": []}, "b": {"ms": [], "nodes": []}}
     results: list[dict[str, Any]] = []
     start = time.perf_counter()
     for k in range(games):
@@ -27,7 +28,7 @@ def play_games(game_id: str, a_id: str, b_id: str, games: int, seed: int, offset
         a_first = index % 2 == 0
         a, b = spec_a.build(rng), spec_b.build(rng)
         by_player = {0: ("a", a), 1: ("b", b)} if a_first else {0: ("b", b), 1: ("a", a)}
-        state, plies = game.initial_state(), 0
+        state, plies, played = game.initial_state(), 0, []
         while not game.is_terminal(state):
             side, agent = by_player[game.to_play(state)]
             if plies < opening:
@@ -37,12 +38,15 @@ def play_games(game_id: str, a_id: str, b_id: str, games: int, seed: int, offset
                 totals[side][0] += 1
                 totals[side][1] += getattr(agent, "elapsed_ms", 0.0)
                 totals[side][2] += getattr(agent, "nodes", 0)
+                per_move[side]["ms"].append(round(getattr(agent, "elapsed_ms", 0.0), 3))
+                per_move[side]["nodes"].append(getattr(agent, "nodes", 0))
+            played.append(move)
             state = game.apply(state, move)
             plies += 1
         utility = game.utility(state, 0 if a_first else 1)  # from A's point of view
-        results.append({"index": index, "a_first": a_first, "score": 1.0 if utility > 0 else 0.0 if utility < 0 else 0.5, "plies": plies})
+        results.append({"index": index, "a_first": a_first, "score": 1.0 if utility > 0 else 0.0 if utility < 0 else 0.5, "plies": plies, "moves": played, "opening": opening})
         if time.perf_counter() - start > budget_s:
             break
     summary = lambda t: {"moves": t[0], "avg_ms": round(t[1] / t[0], 2) if t[0] else 0.0, "avg_nodes": round(t[2] / t[0]) if t[0] else 0}  # noqa: E731
-    return {"played": len(results), "results": results, "a": {"label": spec_a.label, **summary(totals["a"]), "total_ms": totals["a"][1], "total_nodes": totals["a"][2]},
-            "b": {"label": spec_b.label, **summary(totals["b"]), "total_ms": totals["b"][1], "total_nodes": totals["b"][2]}}
+    return {"played": len(results), "results": results, "a": {"label": spec_a.label, **summary(totals["a"]), "total_ms": totals["a"][1], "total_nodes": totals["a"][2], **per_move["a"]},
+            "b": {"label": spec_b.label, **summary(totals["b"]), "total_ms": totals["b"][1], "total_nodes": totals["b"][2], **per_move["b"]}}
