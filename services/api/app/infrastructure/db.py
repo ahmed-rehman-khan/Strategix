@@ -7,11 +7,15 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 URL = os.getenv("DATABASE_URL", "sqlite://")
-_options: dict[str, Any] = (
-    {"connect_args": {"check_same_thread": False}, "poolclass": StaticPool}
-    if URL.startswith("sqlite")
-    else {"pool_pre_ping": True}
-)
+# One shared connection only for the in-memory test database (each new connection would be an empty database).
+# A file database (local QA) gets a normal pool, so concurrent requests do not interleave on one connection.
+_options: dict[str, Any]
+if URL in ("sqlite://", "sqlite:///:memory:"):
+    _options = {"connect_args": {"check_same_thread": False}, "poolclass": StaticPool}
+elif URL.startswith("sqlite"):
+    _options = {"connect_args": {"check_same_thread": False, "timeout": 15}}
+else:
+    _options = {"pool_pre_ping": True}
 engine = create_engine(URL, **_options)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
