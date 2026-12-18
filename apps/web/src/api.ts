@@ -2,12 +2,12 @@ import { clearSession, getToken, setPlayer, setSession, type Player } from "./se
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
-export type Level = "easy" | "medium" | "hard";
+export type Level = "easy" | "medium" | "hard" | "adaptive";
 export type Agent = "search" | "reflex" | "learner";
 export type Version = "v1" | "v2" | "v3";
 export type Metric = "win_vs_random" | "loss_vs_perfect";
 
-export interface MoveOptions { agent?: Agent; level?: Level; version?: Version }
+export interface MoveOptions { agent?: Agent; level?: Level; version?: Version; challenge?: number }
 
 export interface MoveResult {
   move: number;
@@ -119,8 +119,8 @@ export async function logout() {
 
 export interface C4Result { move: number; value: number; depth: number; nodes: number; time_ms: number; reason: string }
 export type Evaluation = "hand" | "learned";
-export const c4Move = (moves: number[], level: Level, evaluation: Evaluation = "hand") =>
-  request<C4Result>("/games/connect4/move", post({ moves, level, evaluation }));
+export const c4Move = (moves: number[], level: Level, evaluation: Evaluation = "hand", challenge?: number) =>
+  request<C4Result>("/games/connect4/move", post({ moves, level, evaluation, challenge }));
 export const recordC4 = (body: { agent: "search"; label: string; human_mark: 1 | 2; moves: MoveLog[] }) =>
   request<GameSummary>("/history/connect4", post(body));
 
@@ -190,3 +190,44 @@ export const saveArenaRun = (body: { game: ArenaGame; kind: "match" | "tournamen
   request<ArenaRunSummary>("/arena/runs", post(body));
 export const fetchArenaRuns = () => request<ArenaRunSummary[]>("/arena/runs");
 export const fetchArenaRun = (id: number) => request<ArenaRun>(`/arena/runs/${id}`);
+
+// ---- Player modelling (Profile page and adaptive difficulty) ----
+export type ProfileGame = "tictactoe" | "connect4";
+export type FeatureName = "accuracy" | "error_rate" | "centrality" | "length" | "score" | "accuracy_spread";
+export interface MarkovOrder { order: number; accuracy: number; predictions?: number; table_size: number }
+export interface ProfileAnomaly { id: string; created_at: string; label: string; result: "win" | "loss" | "draw"; score: number; flagged: boolean; accuracy: number; unusual: string; direction: "high" | "low" }
+export interface Profile {
+  game: ProfileGame; games: number; pending: number; trained: boolean;
+  features?: Record<FeatureName, number>;
+  markov?: { chance: number; orders: MarkovOrder[]; next_opening: number };
+  style?: { cluster: number; distances: number[]; point: { x: number; y: number }; z: Record<FeatureName, number> };
+  form?: { symbols: number[]; careless_now: number; careless: number[]; viterbi: number[]; game_starts: number[]; moves_total: number } | null;
+  anomalies?: ProfileAnomaly[];
+}
+export interface FuzzyVariable { name: string; label: string; lo: number; hi: number; sets: Record<string, [number, number, number, number]> }
+export interface Adaptive {
+  challenge: number; games_used: number; note: string;
+  inputs: { accuracy: number; results: number; errors: number } | null;
+  memberships: Record<string, Record<string, number>> | null;
+  rules: { rule: string; output: string; strength: number }[];
+  aggregate: number[];
+  settings: { depth: number | null; epsilon: number };
+  variables: FuzzyVariable[];
+}
+export interface PlayerModels {
+  trained: string;
+  features: { player: FeatureName[]; game: string[]; labels: Record<string, string> };
+  population: { players: number; games: number; by_persona: Record<string, number>; personas: { id: string; label: string; description: string; anomaly: boolean }[] };
+  pca: { components: number[][]; explained: number[] };
+  clusters: { k: number; centroids: number[][]; centroids_xy: { x: number; y: number }[]; ari_all: number; ari_styles: number;
+    k_curve: { k: number; inertia: number; silhouette: number }[];
+    names: { id: number; name: string; size: number; purity: number; members: Record<string, number>; centroid: Record<FeatureName, number> }[] };
+  points: { x: number; y: number; persona: string; cluster: number }[];
+  anomaly: { threshold: number; auc: number; precision: number; recall: number; mean_score: Record<string, number> };
+  hmm: { pi: number[]; a: number[][]; b: number[][]; states: string[]; symbols: string[]; loglik_curve: number[];
+    streaky_state_accuracy: number | null; streaky_baseline: number | null; streaky_moves_tested: number; careless_share: Record<string, number> };
+  markov: Record<string, { chance: number; orders: MarkovOrder[] }>;
+}
+export const fetchProfile = (game: ProfileGame) => request<Profile>(`/profile?game=${game}`);
+export const fetchAdaptive = (game: ProfileGame) => request<Adaptive>(`/profile/adaptive?game=${game}`);
+export const fetchPlayerModels = (game: ProfileGame) => request<PlayerModels>(`/profile/models?game=${game}`);

@@ -11,11 +11,12 @@ from app.domain.agents.minimax import MinimaxAgent
 from app.domain.agents.qlearning import QAgent, load_model
 from app.domain.agents.ttt_reflex import ReflexAgent
 from app.domain.games.tictactoe import TicTacToe, TTTState, winner
+from app.domain.modelling.fuzzy import DEFAULT_CHALLENGE, engine_settings
 
 router = APIRouter(prefix="/games/tictactoe", tags=["tic-tac-toe"])
 
 MODELS = Path(__file__).resolve().parents[1] / "models"
-Level = Literal["easy", "medium", "hard"]
+Level = Literal["easy", "medium", "hard", "adaptive"]
 # depth = how far the search AI looks ahead; epsilon = chance it plays a random move on purpose.
 LEVELS: dict[str, dict[str, float | int | None]] = {
     "easy": {"depth": 1, "epsilon": 0.5},
@@ -28,6 +29,7 @@ class MoveRequest(BaseModel):
     board: list[int] = Field(min_length=9, max_length=9)
     agent: Literal["search", "reflex", "learner"] = "search"
     level: Level = "hard"  # used by the search agent
+    challenge: float | None = Field(None, ge=0, le=100)  # used by the adaptive level (from /profile/adaptive)
     version: Literal["v1", "v2", "v3"] = "v3"  # used by the learning agent
     algorithm: Literal["minimax", "alphabeta"] = "alphabeta"
 
@@ -90,7 +92,8 @@ def choose_move(req: MoveRequest) -> MoveResponse:
         learner = QAgent(load_model()["versions"][req.version]["q"])
         return _respond(learner, learner.choose_move(game, state), "learned")
 
-    cfg = LEVELS[req.level]
+    cfg = engine_settings("tictactoe", req.challenge if req.challenge is not None else DEFAULT_CHALLENGE) \
+        if req.level == "adaptive" else LEVELS[req.level]
     search: MinimaxAgent[TTTState, int] = MinimaxAgent(
         depth=cfg["depth"],  # type: ignore[arg-type]
         alpha_beta=req.algorithm == "alphabeta",

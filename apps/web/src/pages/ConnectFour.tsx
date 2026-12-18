@@ -5,14 +5,16 @@ import { Seg } from "../components/Seg";
 import { REASONS } from "../reasons";
 import { setReplayTarget } from "../replayTarget";
 import { useSettings } from "../settings";
+import { AdaptiveNote, useAdaptive } from "../components/AdaptiveNote";
 
 const LEVELS: { id: Level; label: string }[] = [
-  { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" },
+  { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" }, { id: "adaptive", label: "Adaptive" },
 ];
 const NOTES: Record<Level, string> = {
   easy: "Looks two moves ahead and plays a random move about a third of the time.",
   medium: "Looks four moves ahead and slips up now and then.",
   hard: "Searches as deep as it can in 1.5 seconds, usually nine or ten moves. Expect a tough game.",
+  adaptive: "",
 };
 const EVALS: { id: Evaluation; label: string }[] = [{ id: "hand", label: "Hand-written" }, { id: "learned", label: "With learned correction" }];
 const EVAL_NOTES: Record<Evaluation, string> = {
@@ -26,6 +28,7 @@ export default function ConnectFour() {
   const [human, setHuman] = useState<1 | 2>(1);
   const [level, setLevel] = useState<Level>("medium");
   const [evaluation, setEvaluation] = useState<Evaluation>("hand");
+  const { adaptive, failed: adaptiveFailed, refresh: refreshAdaptive, challenge } = useAdaptive("connect4", level === "adaptive");
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<C4Result | null>(null);
   const [hint, setHint] = useState<number | null>(null);
@@ -40,7 +43,7 @@ export default function ConnectFour() {
   const four = findFour(grid);
   const over = !!four || moves.length === 42;
   const humanTurn = (moves.length % 2 === 0 ? 1 : 2) === human;
-  const label = `Search AI · ${level}${evaluation === "learned" ? " · learned eval" : ""}`;
+  const label = `Search AI · ${level === "adaptive" ? `adaptive ${Math.round(challenge ?? 50)}` : level}${evaluation === "learned" ? " · learned eval" : ""}`;
 
   const [savedId, setSavedId] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -60,7 +63,7 @@ export default function ConnectFour() {
     const id = ++gen.current;
     setBusy(true); setError(""); setHint(null);
     try {
-      const [res] = await Promise.all([c4Move(current.map((m) => m.cell), level, evaluation), new Promise<void>((r) => setTimeout(r, 300))]);
+      const [res] = await Promise.all([c4Move(current.map((m) => m.cell), level, evaluation, level === "adaptive" ? challenge : undefined), new Promise<void>((r) => setTimeout(r, 300))]);
       if (id !== gen.current) return;
       setInfo(res);
       setLog([...current, { cell: res.move, by: "ai", value: res.value, reason: res.reason, nodes: res.nodes, time_ms: res.time_ms }]);
@@ -75,6 +78,7 @@ export default function ConnectFour() {
     gen.current++;
     setLog([]); setInfo(null); setHint(null); setError(""); setDismissed(false); setBusy(false);
     recorded.current = false; setSavedId(null); setSaveFailed(false);
+    refreshAdaptive();
     if (mark === 2) void aiTurn([]);
   }
 
@@ -109,7 +113,7 @@ export default function ConnectFour() {
           <section className="card">
             <h2>Opponent</h2>
             <Seg label="Difficulty" value={level} options={LEVELS} onChange={setLevel} />
-            <p className="note">{NOTES[level]}</p>
+            {level === "adaptive" ? <AdaptiveNote a={adaptive} failed={adaptiveFailed} /> : <p className="note">{NOTES[level]}</p>}
             <h3>Evaluation</h3>
             <Seg label="Evaluation" value={evaluation} options={EVALS} onChange={setEvaluation} />
             <p className="note">{EVAL_NOTES[evaluation]}</p>

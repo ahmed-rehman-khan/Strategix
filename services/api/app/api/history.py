@@ -1,17 +1,17 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_player
+from app.application.analysis import analyse_later, analyse_on_save_enabled, ensure_analysis
 from app.domain.games.connect4 import ConnectFour
 from app.domain.games.tictactoe import TicTacToe, winner
 from app.infrastructure.db import get_db
-from app.domain.analysis.review import review
-from app.infrastructure.models import Analysis, Game, Move, Player
+from app.infrastructure.models import Game, Move, Player
 
 router = APIRouter(prefix="/history", tags=["history"])
 
@@ -57,7 +57,8 @@ def _summary(g: Game) -> SummaryOut:
 
 
 @router.post("/tictactoe", response_model=SummaryOut)
-def record(body: RecordIn, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> SummaryOut:
+def record(body: RecordIn, background: BackgroundTasks, player: Player = Depends(current_player),
+           db: Session = Depends(get_db)) -> SummaryOut:
     """Store a finished game. The server replays it with the real rules, so it cannot be forged."""
     game, state = TicTacToe(), TicTacToe().initial_state()
     human_player = 0 if body.human_mark == 1 else 1
@@ -75,11 +76,14 @@ def record(body: RecordIn, player: Player = Depends(current_player), db: Session
                   moves=[Move(ply=i, **m.model_dump()) for i, m in enumerate(body.moves)])
     db.add(stored)
     db.commit()
+    if analyse_on_save_enabled():
+        background.add_task(analyse_later, stored.id)
     return _summary(stored)
 
 
 @router.post("/connect4", response_model=SummaryOut)
-def record_connect4(body: RecordC4, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> SummaryOut:
+def record_connect4(body: RecordC4, background: BackgroundTasks, player: Player = Depends(current_player),
+                    db: Session = Depends(get_db)) -> SummaryOut:
     """Store a finished Connect Four game after replaying it with the real rules."""
     game, state = ConnectFour(), ConnectFour().initial_state()
     human_player = 0 if body.human_mark == 1 else 1
@@ -96,6 +100,8 @@ def record_connect4(body: RecordC4, player: Player = Depends(current_player), db
                   moves=[Move(ply=i, **m.model_dump()) for i, m in enumerate(body.moves)])
     db.add(stored)
     db.commit()
+    if analyse_on_save_enabled():
+        background.add_task(analyse_later, stored.id)
     return _summary(stored)
 
 
@@ -147,13 +153,7 @@ def game_analysis(game_id: str, player: Player = Depends(current_player), db: Se
     g = db.get(Game, game_id)
     if g is None or g.player_id != player.id:
         raise HTTPException(404, "Game not found.")
-    cached = db.get(Analysis, g.id)
-    if cached:
-        return cached.data
-    data = {"game": g.game, "game_id": g.id, "result": g.result, **review(g.game, [(m.by, m.cell) for m in g.moves])}
-    db.add(Analysis(game_id=g.id, data=data))
-    db.commit()
-    return data
+    return ensure_analysis(db, g)
 
 
 @router.get("/{game_id}")

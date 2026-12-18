@@ -6,15 +6,17 @@ import { REASONS } from "../reasons";
 import { setReplayTarget } from "../replayTarget";
 import { Seg } from "../components/Seg";
 import { useSettings } from "../settings";
+import { AdaptiveNote, useAdaptive } from "../components/AdaptiveNote";
 
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const LEVELS: { id: Level; label: string }[] = [
-  { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" },
+  { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" }, { id: "adaptive", label: "Adaptive" },
 ];
 const NOTES: Record<Level, string> = {
   easy: "Sees an immediate win but not a threat, and plays a random move half the time. Beatable.",
   medium: "Looks three moves ahead and slips up now and then. A fair game.",
   hard: "Searches the whole game and never makes a mistake. The best you can do is draw.",
+  adaptive: "",
 };
 const AGENTS: { id: Agent; label: string }[] = [
   { id: "search", label: "Search AI" }, { id: "learner", label: "Learning AI" }, { id: "reflex", label: "Reflex AI" },
@@ -50,13 +52,14 @@ export default function TicTacToe() {
   const gen = useRef(0);
   const recorded = useRef(false);
   const { s: settings } = useSettings();
+  const { adaptive, failed: adaptiveFailed, refresh: refreshAdaptive, challenge } = useAdaptive("tictactoe", agent === "search" && level === "adaptive");
 
   const ai = human === 1 ? 2 : 1;
   const win = findWinner(board);
   const over = !!win || board.every(Boolean);
   const humanTurn = (board.filter((v) => v === 1).length === board.filter((v) => v === 2).length ? 1 : 2) === human;
 
-  const label = agent === "search" ? `Search AI · ${level}` : agent === "learner" ? `Learning AI · ${version}` : "Reflex AI";
+  const label = agent === "search" ? (level === "adaptive" ? `Search AI · adaptive ${Math.round(challenge ?? 50)}` : `Search AI · ${level}`) : agent === "learner" ? `Learning AI · ${version}` : "Reflex AI";
 
   const [savedId, setSavedId] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -76,7 +79,7 @@ export default function TicTacToe() {
     const id = ++gen.current;
     setBusy(true); setError(""); setHint(null);
     try {
-      const [res] = await Promise.all([tttMove(b, { agent, level, version }), new Promise<void>((r) => setTimeout(r, 350))]);
+      const [res] = await Promise.all([tttMove(b, { agent, level, version, challenge: level === "adaptive" ? challenge : undefined }), new Promise<void>((r) => setTimeout(r, 350))]);
       if (id !== gen.current) return;
       setInfo(res);
       addDecision({
@@ -96,6 +99,7 @@ export default function TicTacToe() {
     gen.current++;
     setBoard(EMPTY); setInfo(null); setHint(null); setError(""); setDismissed(false); setBusy(false);
     setMoves([]); recorded.current = false; clearDecisions(); setSavedId(null); setSaveFailed(false);
+    refreshAdaptive();
     if (mark === 2) void aiTurn(EMPTY, 1);
   }
 
@@ -145,7 +149,7 @@ export default function TicTacToe() {
             {agent === "search" && (
               <>
                 <Seg label="Difficulty" value={level} options={LEVELS} onChange={setLevel} />
-                <p className="note">{NOTES[level]}</p>
+                {level === "adaptive" ? <AdaptiveNote a={adaptive} failed={adaptiveFailed} /> : <p className="note">{NOTES[level]}</p>}
               </>
             )}
             {agent === "learner" && (

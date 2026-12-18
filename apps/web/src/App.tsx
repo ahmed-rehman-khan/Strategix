@@ -10,6 +10,7 @@ import Lab from "./pages/Lab";
 import MlLab from "./pages/MlLab";
 import Arena from "./pages/Arena";
 import Inspector from "./pages/Inspector";
+import Profile from "./pages/Profile";
 import { useSettings } from "./settings";
 import SettingsPanel from "./components/SettingsPanel";
 import { Icon, type IconName } from "./components/Icon";
@@ -39,9 +40,7 @@ function Brand() {
   );
 }
 
-const SOON: { label: string; icon: IconName }[] = [
-  { label: "Profile", icon: "user" },
-];
+const SOON: { label: string; icon: IconName }[] = [];
 
 export default function App() {
   const route = useRoute();
@@ -92,6 +91,7 @@ export default function App() {
             <Icon name="play" />Games
           </a>
           <a className="item" href="#/history" aria-current={route === "/history" ? "page" : undefined}><Icon name="clock" />History</a>
+          <a className="item" href="#/profile" aria-current={route === "/profile" ? "page" : undefined}><Icon name="user" />Profile</a>
           {settings.presenter && (
             <>
               <p className="grp">Present</p>
@@ -102,7 +102,7 @@ export default function App() {
           <a className="item" href="#/arena" aria-current={route === "/arena" ? "page" : undefined}><Icon name="trophy" />Arena</a>
           <a className="item" href="#/lab" aria-current={route === "/lab" ? "page" : undefined}><Icon name="flask" />Algorithm Lab</a>
           <a className="item" href="#/ml" aria-current={route === "/ml" ? "page" : undefined}><Icon name="chip" />ML Lab</a>
-          <p className="grp">Coming up</p>
+          {SOON.length > 0 && <p className="grp">Coming up</p>}
           {SOON.map((s) => (
             <span key={s.label} className="item off" aria-disabled="true">
               <Icon name={s.icon} />{s.label}<small>Soon</small>
@@ -132,7 +132,7 @@ export default function App() {
           </button>
         </div>
       </aside>
-      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/lab" ? <Lab /> : route === "/ml" ? <MlLab /> : route === "/arena" ? <Arena /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : <Home />}</main>
+      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/lab" ? <Lab /> : route === "/ml" ? <MlLab /> : route === "/arena" ? <Arena /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : route === "/profile" ? <Profile /> : <Home />}</main>
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>

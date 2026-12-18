@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 WEB, API = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/")
 OUT = Path(sys.argv[3] if len(sys.argv) > 3 else "qa-screenshots")
 OUT.mkdir(parents=True, exist_ok=True)
-ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena"]
+ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena", "/profile"]
 VIEWPORTS = {"phone": (390, 844), "tablet": (820, 1180), "desktop": (1280, 800)}
 OVERFLOW = """() => {
   const w = document.documentElement.clientWidth, bad = [];
@@ -113,6 +113,58 @@ def arena_flow(page, tag: str) -> int:
     return problems
 
 
+def check(page, tag: str) -> int:
+    r = page.evaluate(OVERFLOW)
+    bad = bool(r["scrollW"] > r["clientW"] + 1 or r["bad"])
+    print(f"{tag:30s} {'OVERFLOW ' + str(r) if bad else 'ok'}")
+    return int(bad)
+
+
+def adaptive_flow(page, tag: str) -> int:
+    """Choose the Adaptive level, check the fuzzy setting is shown, and play a game to the end."""
+    page.goto(f"{WEB}/#/")
+    page.wait_for_timeout(300)
+    page.goto(f"{WEB}/#/tictactoe")
+    page.get_by_role("radio", name="Adaptive").click()
+    page.wait_for_selector("text=Challenge", timeout=15000)
+    for _ in range(80):
+        if page.locator(".dialog").count():
+            break
+        enabled = page.locator(".board .cell:not([disabled])")
+        if enabled.count():
+            enabled.first.click()
+        page.wait_for_timeout(450)
+    page.wait_for_selector(".dialog", timeout=20000)
+    return check(page, f"{tag}-adaptive-game")
+
+
+def profile_flow(page, tag: str) -> int:
+    """Open the Profile, both tabs and both games."""
+    bad = 0
+    page.goto(f"{WEB}/#/")
+    page.wait_for_timeout(300)
+    page.goto(f"{WEB}/#/profile")
+    page.wait_for_selector(".kpis", timeout=30000)
+    page.wait_for_selector("text=Adaptive difficulty", timeout=30000)
+    page.wait_for_timeout(1200)
+    bad += check(page, f"{tag}-profile-me")
+    page.screenshot(path=str(OUT / f"{tag}-profile-me.png"), full_page=True)
+    page.get_by_role("radio", name="How the models work").click()
+    page.wait_for_selector("text=Where the data comes from", timeout=15000)
+    page.wait_for_timeout(1000)
+    bad += check(page, f"{tag}-profile-models")
+    page.screenshot(path=str(OUT / f"{tag}-profile-models.png"), full_page=True)
+    page.get_by_role("radio", name="Connect Four").click()
+    page.wait_for_selector("text=Where the data comes from", timeout=15000)
+    page.wait_for_timeout(800)
+    bad += check(page, f"{tag}-profile-models-c4")
+    page.get_by_role("radio", name="Your profile").click()
+    page.wait_for_selector("text=Adaptive difficulty", timeout=30000)
+    page.wait_for_timeout(800)
+    bad += check(page, f"{tag}-profile-me-c4")
+    return bad
+
+
 def main() -> int:
     token, problems = seed(), 0
     with sync_playwright() as p:
@@ -157,6 +209,8 @@ def main() -> int:
                 problems += play_to_analysis(page, f"{name}-tictactoe-flow", "/tictactoe", ".board .cell", via_dialog=True)
                 problems += arena_flow(page, name)
                 problems += play_to_analysis(page, f"{name}-tictactoe-flow-b", "/tictactoe", ".board .cell", via_dialog=False)
+                problems += adaptive_flow(page, name)
+            problems += profile_flow(page, name)
             for e in dict.fromkeys(errors):
                 print(f"{name:8s} ERROR {e}")
             problems += len(set(errors))

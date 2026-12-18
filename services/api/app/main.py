@@ -11,6 +11,7 @@ from app.api.health import router as health_router
 from app.api.history import router as history_router
 from app.api.lab import router as lab_router
 from app.api.ml import router as ml_router
+from app.api.profile import router as profile_router
 from app.infrastructure.db import init_db
 from app.api.tictactoe import router as ttt_router
 
@@ -33,6 +34,7 @@ def create_app() -> FastAPI:
     app.include_router(history_router)
     app.include_router(lab_router)
     app.include_router(ml_router)
+    app.include_router(profile_router)
     return app
 
 

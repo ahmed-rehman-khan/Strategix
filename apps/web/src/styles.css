@@ -341,3 +341,8 @@ select.input { appearance: auto; }
 .kpis.six { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
 .mlgrid > .wide { grid-column: 1 / -1; }
 .legend .lg { display: inline-flex; align-items: center; gap: .4rem; margin-right: .9rem; white-space: nowrap; }
+
+/* ---- Profile ---- */
+.split { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 24px; margin-top: 1rem; align-items: start; }
+.split.center { align-items: center; }
+@media (max-width: 760px) { .split { grid-template-columns: minmax(0, 1fr); } }
