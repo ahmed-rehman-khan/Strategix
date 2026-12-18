@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 WEB, API = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/")
 OUT = Path(sys.argv[3] if len(sys.argv) > 3 else "qa-screenshots")
 OUT.mkdir(parents=True, exist_ok=True)
-ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena", "/profile"]
+ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena", "/profile", "/agents"]
 VIEWPORTS = {"phone": (390, 844), "tablet": (820, 1180), "desktop": (1280, 800)}
 OVERFLOW = """() => {
   const w = document.documentElement.clientWidth, bad = [];
@@ -165,6 +165,53 @@ def profile_flow(page, tag: str) -> int:
     return bad
 
 
+def coach_flow(page, tag: str) -> int:
+    """Ask the coach in both games, open its reasoning, and play the suggested move."""
+    bad = 0
+    for route, cells in (("tictactoe", ".board .cell:not([disabled])"), ("connect4", ".c4col:not([disabled])")):
+        page.goto(f"{WEB}/#/")
+        page.wait_for_timeout(300)
+        page.goto(f"{WEB}/#/{route}")
+        page.get_by_role("button", name="Ask the coach").click()
+        page.wait_for_selector(".coach .advice li", timeout=20000)
+        page.get_by_role("button", name="How the coach decided").click()
+        page.wait_for_selector(".coach .rules", timeout=5000)
+        page.wait_for_timeout(500)
+        bad += check(page, f"{tag}-coach-{route}")
+        page.screenshot(path=str(OUT / f"{tag}-coach-{route}.png"), full_page=True)
+        page.locator(".cell.hint, .c4col.hint").first.click()
+        page.wait_for_timeout(300)
+        if page.locator(".coach").count():
+            print(f"{tag}-coach-{route}: card did not clear after the move")
+            bad += 1
+        page.wait_for_selector(cells, timeout=20000)
+    return bad
+
+
+def agents_flow(page, tag: str) -> int:
+    """Open the Agents page, run the trace on a Tic-Tac-Toe and a Connect Four position."""
+    bad = 0
+    page.goto(f"{WEB}/#/")
+    page.wait_for_timeout(300)
+    page.goto(f"{WEB}/#/agents")
+    page.wait_for_selector("text=Task environment", timeout=15000)
+    page.wait_for_selector(".trace-tbl", timeout=20000)
+    page.locator(".pick3 button").nth(4).click()
+    page.wait_for_timeout(400)
+    page.wait_for_selector(".trace-tbl", timeout=20000)
+    page.wait_for_function("!document.querySelector('.scroll.dim')", timeout=20000)
+    bad += check(page, f"{tag}-agents-ttt")
+    page.screenshot(path=str(OUT / f"{tag}-agents.png"), full_page=True)
+    page.locator(".trace").locator("xpath=..").get_by_role("radio", name="Connect Four").click()
+    page.wait_for_selector(".c4-edit", timeout=5000)
+    page.locator(".c4-edit .c4col").nth(3).click()
+    page.wait_for_timeout(400)
+    page.wait_for_selector(".trace-tbl", timeout=20000)
+    page.wait_for_function("!document.querySelector('.scroll.dim')", timeout=20000)
+    bad += check(page, f"{tag}-agents-c4")
+    return bad
+
+
 def main() -> int:
     token, problems = seed(), 0
     with sync_playwright() as p:
@@ -211,6 +258,8 @@ def main() -> int:
                 problems += play_to_analysis(page, f"{name}-tictactoe-flow-b", "/tictactoe", ".board .cell", via_dialog=False)
                 problems += adaptive_flow(page, name)
             problems += profile_flow(page, name)
+            problems += coach_flow(page, name)
+            problems += agents_flow(page, name)
             for e in dict.fromkeys(errors):
                 print(f"{name:8s} ERROR {e}")
             problems += len(set(errors))

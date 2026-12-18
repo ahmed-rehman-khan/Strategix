@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { recordGame, tttMove, type Agent, type Level, type MoveLog, type MoveResult, type Version } from "../api";
+import { askCoach, recordGame, tttMove, type Agent, type CoachResult, type Level, type MoveLog, type MoveResult, type Version } from "../api";
 import { Mark } from "../components/Mark";
 import { addDecision, clearDecisions } from "../decisions";
 import { REASONS } from "../reasons";
@@ -7,6 +7,7 @@ import { setReplayTarget } from "../replayTarget";
 import { Seg } from "../components/Seg";
 import { useSettings } from "../settings";
 import { AdaptiveNote, useAdaptive } from "../components/AdaptiveNote";
+import { CoachCard } from "../components/Coach";
 
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const LEVELS: { id: Level; label: string }[] = [
@@ -49,6 +50,9 @@ export default function TicTacToe() {
   const [error, setError] = useState("");
   const [dismissed, setDismissed] = useState(false);
   const [moves, setMoves] = useState<MoveLog[]>([]);
+  const [coach, setCoach] = useState<CoachResult | null>(null);
+  const [coachError, setCoachError] = useState("");
+  const [coaching, setCoaching] = useState(false);
   const gen = useRef(0);
   const recorded = useRef(false);
   const { s: settings } = useSettings();
@@ -98,6 +102,7 @@ export default function TicTacToe() {
   function newGame(mark: 1 | 2 = human) {
     gen.current++;
     setBoard(EMPTY); setInfo(null); setHint(null); setError(""); setDismissed(false); setBusy(false);
+    setCoach(null); setCoachError(""); setCoaching(false);
     setMoves([]); recorded.current = false; clearDecisions(); setSavedId(null); setSaveFailed(false);
     refreshAdaptive();
     if (mark === 2) void aiTurn(EMPTY, 1);
@@ -106,22 +111,25 @@ export default function TicTacToe() {
   function play(i: number) {
     if (busy || over || board[i] || !humanTurn) return;
     const next = board.map((v, k) => (k === i ? human : v));
-    setBoard(next); setHint(null); setDismissed(false);
-    setMoves((m) => [...m, { cell: i, by: "human" }]);
+    setBoard(next); setHint(null); setDismissed(false); setCoach(null); setCoachError("");
+    setMoves((m) => [...m, { cell: i, by: "human", ...(coach ? { reason: "coached" } : {}) }]);
     if (!findWinner(next) && next.some((v) => !v)) void aiTurn(next, ai);
   }
 
-  async function getHint() {
+  async function getCoach() {
     if (busy || over || !humanTurn) return;
-    setBusy(true); setError("");
-    try { setHint((await tttMove(board, { agent: "search", level: "hard" })).move); }
-    catch { setError(ERROR); }
-    finally { setBusy(false); }
+    const id = gen.current;
+    setBusy(true); setCoaching(true); setCoachError("");
+    try {
+      const res = await askCoach("tictactoe", moves.map((m) => m.cell), human === 1);
+      if (id === gen.current) { setCoach(res); setHint(res.hint); }
+    } catch { if (id === gen.current) setCoachError("The coach did not respond. Check your connection, then ask again."); }
+    finally { if (id === gen.current) { setBusy(false); setCoaching(false); } }
   }
 
   const status = over
     ? win ? (win.mark === human ? "You won" : "The AI won") : "Draw"
-    : busy ? "The AI is thinking…" : humanTurn ? "Your move" : "Waiting for the engine";
+    : coaching ? "The coach is looking at the position…" : busy ? "The AI is thinking…" : humanTurn ? "Your move" : "Waiting for the engine";
 
   return (
     <>
@@ -164,7 +172,7 @@ export default function TicTacToe() {
               onChange={(m) => { setHuman(m as 1 | 2); newGame(m as 1 | 2); }} />
             <div className="row">
               <button className="btn primary" onClick={() => newGame()}>New game</button>
-              {over ? <button className="btn" onClick={goAnalyse} disabled={!savedId}>Analyse game</button> : <button className="btn" onClick={getHint} disabled={busy || !humanTurn}>Show a hint</button>}
+              {over ? <button className="btn" onClick={goAnalyse} disabled={!savedId}>Analyse game</button> : <button className="btn" onClick={getCoach} disabled={busy || !humanTurn}>Ask the coach</button>}
             </div>
             {error && (
               <p className="err" role="alert">{error}{" "}
@@ -172,6 +180,8 @@ export default function TicTacToe() {
               </p>
             )}
           </section>
+
+          <CoachCard result={coach} error={coachError} busy={coaching} />
 
           {settings.aiPanel && (
             <section className="card">

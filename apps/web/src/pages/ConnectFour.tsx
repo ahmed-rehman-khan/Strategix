@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { c4Move, recordC4, type C4Result, type Evaluation, type Level, type MoveLog } from "../api";
+import { askCoach, c4Move, recordC4, type C4Result, type CoachResult, type Evaluation, type Level, type MoveLog } from "../api";
 import { buildGrid, C4Board, findFour, ROWS } from "../components/C4Board";
 import { Seg } from "../components/Seg";
 import { REASONS } from "../reasons";
 import { setReplayTarget } from "../replayTarget";
 import { useSettings } from "../settings";
 import { AdaptiveNote, useAdaptive } from "../components/AdaptiveNote";
+import { CoachCard } from "../components/Coach";
 
 const LEVELS: { id: Level; label: string }[] = [
   { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" }, { id: "adaptive", label: "Adaptive" },
@@ -34,6 +35,9 @@ export default function ConnectFour() {
   const [hint, setHint] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [dismissed, setDismissed] = useState(false);
+  const [coach, setCoach] = useState<CoachResult | null>(null);
+  const [coachError, setCoachError] = useState("");
+  const [coaching, setCoaching] = useState(false);
   const gen = useRef(0);
   const recorded = useRef(false);
   const { s: settings } = useSettings();
@@ -77,6 +81,7 @@ export default function ConnectFour() {
   function newGame(mark: 1 | 2 = human) {
     gen.current++;
     setLog([]); setInfo(null); setHint(null); setError(""); setDismissed(false); setBusy(false);
+    setCoach(null); setCoachError(""); setCoaching(false);
     recorded.current = false; setSavedId(null); setSaveFailed(false);
     refreshAdaptive();
     if (mark === 2) void aiTurn([]);
@@ -84,22 +89,25 @@ export default function ConnectFour() {
 
   function play(c: number) {
     if (busy || over || !humanTurn || grid[ROWS - 1][c] !== 0) return;
-    const next: MoveLog[] = [...log, { cell: c, by: "human" }];
-    setLog(next); setHint(null); setDismissed(false);
+    const next: MoveLog[] = [...log, { cell: c, by: "human", ...(coach ? { reason: "coached" } : {}) }];
+    setLog(next); setHint(null); setDismissed(false); setCoach(null); setCoachError("");
     if (!findFour(buildGrid(next.map((m) => m.cell))) && next.length < 42) void aiTurn(next);
   }
 
-  async function getHint() {
+  async function getCoach() {
     if (busy || over || !humanTurn) return;
-    setBusy(true); setError("");
-    try { setHint((await c4Move(moves, "hard")).move); }
-    catch { setError(ERROR); }
-    finally { setBusy(false); }
+    const id = gen.current;
+    setBusy(true); setCoaching(true); setCoachError("");
+    try {
+      const res = await askCoach("connect4", moves, human === 1);
+      if (id === gen.current) { setCoach(res); setHint(res.hint); }
+    } catch { if (id === gen.current) setCoachError("The coach did not respond. Check your connection, then ask again."); }
+    finally { if (id === gen.current) { setBusy(false); setCoaching(false); } }
   }
 
   const status = over
     ? four ? (four.mark === human ? "You won" : "The AI won") : "Draw"
-    : busy ? "The AI is thinking…" : humanTurn ? "Your move" : "Waiting for the engine";
+    : coaching ? "The coach is looking at the position…" : busy ? "The AI is thinking…" : humanTurn ? "Your move" : "Waiting for the engine";
 
   return (
     <>
@@ -122,7 +130,7 @@ export default function ConnectFour() {
               onChange={(m) => { setHuman(m as 1 | 2); newGame(m as 1 | 2); }} />
             <div className="row">
               <button className="btn primary" onClick={() => newGame()}>New game</button>
-              {over ? <button className="btn" onClick={goAnalyse} disabled={!savedId}>Analyse game</button> : <button className="btn" onClick={getHint} disabled={busy || !humanTurn}>Show a hint</button>}
+              {over ? <button className="btn" onClick={goAnalyse} disabled={!savedId}>Analyse game</button> : <button className="btn" onClick={getCoach} disabled={busy || !humanTurn}>Ask the coach</button>}
             </div>
             {error && (
               <p className="err" role="alert">{error}{" "}
@@ -130,6 +138,7 @@ export default function ConnectFour() {
               </p>
             )}
           </section>
+          <CoachCard result={coach} error={coachError} busy={coaching} />
           {settings.aiPanel && (
             <section className="card">
               <h2>Why the AI chose its move</h2>

@@ -26,6 +26,8 @@ class MctsAgent(Agent[S, M]):
         self.rng = rng or random.Random()
         self.nodes = 0
         self.elapsed_ms = 0.0
+        self.visits: dict[M, int] = {}
+        self.win_rate: dict[M, float] = {}
 
     def choose_move(self, game: Game[S, M], state: S, budget: SearchBudget = SearchBudget()) -> M:
         t0 = time.perf_counter()
@@ -47,6 +49,8 @@ class MctsAgent(Agent[S, M]):
                     node.wins += (game.utility(end, node.mover) + 1) / 2
                 node = node.parent
         self.nodes = self.simulations
+        self.visits = {ch.move: ch.visits for ch in root.children}
+        self.win_rate = {ch.move: round(ch.wins / ch.visits, 3) for ch in root.children}
         self.elapsed_ms = (time.perf_counter() - t0) * 1000
         return max(root.children, key=lambda ch: ch.visits).move  # type: ignore[return-value]
 

@@ -11,6 +11,7 @@ import MlLab from "./pages/MlLab";
 import Arena from "./pages/Arena";
 import Inspector from "./pages/Inspector";
 import Profile from "./pages/Profile";
+import Agents from "./pages/Agents";
 import { useSettings } from "./settings";
 import SettingsPanel from "./components/SettingsPanel";
 import { Icon, type IconName } from "./components/Icon";
@@ -99,6 +100,7 @@ export default function App() {
             </>
           )}
           <p className="grp">Explore</p>
+          <a className="item" href="#/agents" aria-current={route === "/agents" ? "page" : undefined}><Icon name="agent" />Agents</a>
           <a className="item" href="#/arena" aria-current={route === "/arena" ? "page" : undefined}><Icon name="trophy" />Arena</a>
           <a className="item" href="#/lab" aria-current={route === "/lab" ? "page" : undefined}><Icon name="flask" />Algorithm Lab</a>
           <a className="item" href="#/ml" aria-current={route === "/ml" ? "page" : undefined}><Icon name="chip" />ML Lab</a>
@@ -132,7 +134,7 @@ export default function App() {
           </button>
         </div>
       </aside>
-      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/lab" ? <Lab /> : route === "/ml" ? <MlLab /> : route === "/arena" ? <Arena /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : route === "/profile" ? <Profile /> : <Home />}</main>
+      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/lab" ? <Lab /> : route === "/ml" ? <MlLab /> : route === "/arena" ? <Arena /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : route === "/profile" ? <Profile /> : route === "/agents" ? <Agents /> : <Home />}</main>
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>

@@ -231,3 +231,26 @@ export interface PlayerModels {
 export const fetchProfile = (game: ProfileGame) => request<Profile>(`/profile?game=${game}`);
 export const fetchAdaptive = (game: ProfileGame) => request<Adaptive>(`/profile/adaptive?game=${game}`);
 export const fetchPlayerModels = (game: ProfileGame) => request<PlayerModels>(`/profile/models?game=${game}`);
+
+export type GameKind = "tictactoe" | "connect4";
+export type CoachTone = "good" | "warn" | "bad" | "info";
+export interface CoachAdvice { rule: string; tone: CoachTone; text: string; cells: number[] }
+export interface CoachStep { tool: string; args: Record<string, unknown>; result: string; ms: number }
+export interface CoachResult {
+  game: GameKind; hint: number; line: number[]; advice: CoachAdvice[];
+  outcome: { verdict: "win" | "draw" | "loss" | "estimate"; p_win: number; text: string };
+  rules: { id: string; label: string; fired: boolean }[]; steps: CoachStep[]; depth: number | null; ms: number;
+}
+export interface AgentType {
+  id: string; type: string; definition: string; agents: string[]; percept: string; state: string; decide: string; act: string;
+  code: string; limit: string; parts?: { part: string; here: string; code: string }[];
+}
+export interface AgentCatalogue {
+  peas: Record<GameKind, { performance: string; environment: string; actuators: string; sensors: string }>;
+  properties: { property: string; value: string; why: string }[]; player_note: string; types: AgentType[];
+}
+export interface TraceRow { agent: string; type: string; move: number; why: string; scores: Record<string, number>; unit: string; work: string; ms: number }
+
+export const askCoach = (game: GameKind, moves: number[], humanFirst: boolean) => request<CoachResult>("/coach", post({ game, moves, human_first: humanFirst }));
+export const fetchAgents = () => request<AgentCatalogue>("/agents");
+export const traceAgents = (game: GameKind, moves: number[]) => request<{ game: GameKind; moves: number[]; agents: TraceRow[] }>("/agents/trace", post({ game, moves }));
