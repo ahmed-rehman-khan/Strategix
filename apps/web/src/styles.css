@@ -381,3 +381,4 @@ select.input { appearance: auto; }
 .ai-wait { height: 64px; margin: .2rem 0 .9rem; border-radius: 10px; }
 .ai-say { margin: .1rem 0 1rem; padding: .75rem .9rem; border-radius: 10px; background: var(--panel-2); }
 .ai-say > p:first-child { margin: 0 0 .5rem; line-height: 1.55; }
+.ai-off { margin-bottom: .8rem; }

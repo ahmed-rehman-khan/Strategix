@@ -1,4 +1,5 @@
 """Wires the language-model coach to the provider chain, with a cache and a per-client rate limit."""
+import logging
 import threading
 import time
 from collections import OrderedDict, deque
@@ -9,6 +10,7 @@ from app.domain.coach.tools import GameKind
 from app.infrastructure import llm
 
 CACHE_SIZE = 512
+log = logging.getLogger("strategix.coach")
 PER_MINUTE = 6  # AI explanations per client per minute
 
 _cache: OrderedDict[tuple[str, tuple[int, ...], bool], dict[str, Any]] = OrderedDict()
@@ -47,6 +49,8 @@ def coach_explanation(kind: GameKind, moves: list[int], human_first: bool, clien
         result = explain(kind, moves, human_first, _unavailable("You asked for several explanations in a minute; wait a moment."))
     else:
         result = explain(kind, moves, human_first, _chat)
+    if result["source"] == "template":
+        log.warning("coach fallback: %s %s", result["note"], "; ".join(result["problems"]))
     if result["source"] == "llm":
         with _lock:
             _cache[key] = result

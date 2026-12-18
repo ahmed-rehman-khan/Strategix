@@ -43,7 +43,7 @@ def test_grounded_reply_with_a_tool_call_is_accepted() -> None:
     assert out["source"] == "llm" and out["hint"] == 2 and out["model"] == "fake-1"
     assert out["steps"][0]["result"]["move"] == "the bottom square"
     facts = chat.sent[0][0][1]["content"]
-    assert "Engine's suggested move: the top-right square" in facts and "o o .\n. x ." in facts  # the AI (X) is shown as o, the player as x
+    assert "Engine's suggested move: the top-right square" in facts and "Board" not in facts  # the model gets facts, not a board to misread
     assert chat.sent[0][1] is not None  # tools offered
 
 
@@ -105,3 +105,10 @@ def test_explain_endpoint_without_a_key_uses_the_rule_coach(monkeypatch: pytest.
     assert res["source"] == "template" and res["hint"] == 2 and "configured" in res["note"]
     assert client.get("/coach/status").json()["enabled"] is False
     assert client.post("/coach/explain", json={"game": "tictactoe", "moves": [4], "human_first": True}).status_code == 422
+
+
+def test_invented_threats_are_rejected_when_no_tool_found_any() -> None:
+    out = explain("tictactoe", [], human_first=True, chat=scripted({"content": "Take the top-left square; the bottom row is already three in a row."}))
+    assert out["source"] == "template" and any("described threats" in p for p in out["problems"])
+    ok = explain("tictactoe", [], human_first=True, chat=scripted({"content": "Take the top-left square: a corner is part of three lines."}))
+    assert ok["source"] == "llm"

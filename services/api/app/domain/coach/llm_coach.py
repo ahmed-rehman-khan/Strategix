@@ -24,10 +24,11 @@ MAX_CHARS = 700
 
 SYSTEM = (
     "You are the coach on Strategix, a site for learning board games against AI. Explain the position to the player "
-    "in 2 to 4 short sentences (at most 80 words), as plain text with no lists or markdown. Use only facts given to you "
-    "or returned by your tools; never invent threats, evaluations or lines. Recommend the engine's suggested move and "
-    "no other move. Name squares exactly as given (for example 'the top-left square') and columns as 'column N'. "
-    "Before you mention any other move, check it with a tool. Be encouraging and concrete."
+    "in 2 to 4 short sentences (at most 80 words), as plain text with no lists or markdown. You cannot see the board: "
+    "say only what the facts below or your tools state, and keep each fact's meaning exactly ('avoid X' means do not "
+    "play X). Never describe pieces, lines or threats that the facts do not mention. Recommend the engine's suggested "
+    "move and no other move. Name squares exactly as given (for example 'the top-left square') and columns as "
+    "'column N'. Before you mention any other move, check it with a tool. Be encouraging and concrete."
 )
 
 TOOLS = [
@@ -67,26 +68,10 @@ def mentioned(kind: GameKind, text: str) -> set[int] | None:
     return found
 
 
-def board_text(pos: Position, human_first: bool) -> str:
-    me = "x"
-    if pos.kind == "tictactoe":
-        b = pos.state.board
-        mine = 1 if human_first else 2
-        cell = lambda v: "." if v == 0 else me if v == mine else "o"  # noqa: E731
-        return "\n".join(" ".join(cell(b[r * 3 + c]) for c in range(3)) for r in range(3))
-    grid = [["."] * 7 for _ in range(6)]
-    heights = [0] * 7
-    for i, col in enumerate(pos.moves):
-        grid[heights[col]][col] = me if (i % 2 == 0) == human_first else "o"
-        heights[col] += 1
-    return "\n".join(" ".join(row) for row in reversed(grid)) + "\n1 2 3 4 5 6 7"
-
-
 def facts_message(kind: GameKind, pos: Position, human_first: bool, rule: dict[str, Any]) -> str:
     game = "Tic-Tac-Toe" if kind == "tictactoe" else "Connect Four"
     lines = [
-        f"Game: {game}. The player is 'x', the AI opponent is 'o'. It is the player's move.",
-        "Board (top row first):", board_text(pos, human_first),
+        f"Game: {game}. It is the player's move against the AI.",
         "Legal moves: " + ", ".join(place(kind, m) for m in pos.legal()) + ".",
         f"Engine's suggested move: {place(kind, rule['hint'])}.",
         "Facts found by the rule-based coach:",
@@ -120,7 +105,10 @@ def run_tool(pos: Position, name: str, args: dict[str, Any], human_first: bool) 
     return {"error": f"Unknown tool '{name}'."}, None
 
 
-def check_text(kind: GameKind, text: str, hint: int, allowed: set[int]) -> list[str]:
+THREAT_WORDS = re.compile(r"threat|in a row|three-in|fork", re.I)
+
+
+def check_text(kind: GameKind, text: str, hint: int, allowed: set[int], threats_known: bool = True) -> list[str]:
     """Reasons to reject the model's text (empty list means it passed)."""
     problems = []
     if not text.strip():
@@ -129,6 +117,8 @@ def check_text(kind: GameKind, text: str, hint: int, allowed: set[int]) -> list[
         problems.append("too long")
     if "```" in text or re.search(r"^\s*[-*#]\s", text, re.M):
         problems.append("used markdown")
+    if not threats_known and THREAT_WORDS.search(text):
+        problems.append("described threats or lines that no tool found")
     named = mentioned(kind, text)
     if named is None:
         problems.append("named a column that does not exist")
@@ -183,7 +173,8 @@ def explain(kind: GameKind, moves: list[int], human_first: bool, chat: Chat) -> 
     except ChatFailed as exc:  # the provider chain failed: fall back to the rule coach's sentences
         return done("template", fallback, [], f"No AI explanation: {exc}" if str(exc) else "No AI explanation available.")
 
-    problems = check_text(kind, text, rule["hint"], allowed)
+    threats_known = bool(THREAT_WORDS.search(messages[1]["content"])) or any(st["result"].get("threats_created") for st in steps)
+    problems = check_text(kind, text, rule["hint"], allowed, threats_known)
     if problems:
         return done("template", fallback, problems, "The AI explanation failed its checks, so the rule-based advice is shown.")
     return done("llm", text, [])

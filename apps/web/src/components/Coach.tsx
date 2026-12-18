@@ -47,6 +47,7 @@ export function CoachCard({ result, error, busy, moves, humanFirst }: { result: 
               <p className="note flush">Written by {ai.model} from the facts below{ai.steps.length ? `, after checking ${ai.steps.length} move${ai.steps.length > 1 ? "s" : ""} with the engine` : ""}. Checked before showing: it may only name moves the engine has looked at.</p>
             </div>
           )}
+          {ai?.source === "template" && <p className="note flush ai-off">AI explanation not shown: {ai.problems.length ? "it failed the fact check, so here is the rule-based advice" : ai.note.replace(/^No AI explanation: /, "").toLowerCase()}. Details under “How the coach decided”.</p>}
           <ul className="advice">
             {result.advice.map((a, i) => <li key={i} className={`tone-${a.tone}`}><span className="dot" aria-hidden="true" />{a.text}</li>)}
           </ul>

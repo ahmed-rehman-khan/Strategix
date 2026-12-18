@@ -37,7 +37,7 @@ class Provider:
 
 
 PROVIDERS = (
-    Provider("groq", "https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", "GROQ_MODEL", "openai/gpt-oss-20b"),
+    Provider("groq", "https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", "GROQ_MODEL", "openai/gpt-oss-120b"),
     Provider("openrouter", "https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", "OPENROUTER_MODEL", "openai/gpt-oss-20b:free"),
 )
 
@@ -92,7 +92,7 @@ def _send(provider: Provider, body: dict[str, Any]) -> dict[str, Any]:
         return json.loads(res.read())  # type: ignore[no-any-return]
 
 
-def chat(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None, max_tokens: int = 400) -> dict[str, Any]:
+def chat(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None, max_tokens: int = 1500) -> dict[str, Any]:
     """Send one chat request, trying each configured provider in order. Returns the reply message plus `provider`/`model`."""
     errors = []
     for p in configured():
@@ -104,6 +104,8 @@ def chat(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = No
         body: dict[str, Any] = {"model": p.model, "messages": messages, "temperature": 0.3, "max_tokens": max_tokens}
         if tools:
             body["tools"] = tools
+        if "gpt-oss" in p.model:
+            body["reasoning_effort"] = "low"  # gpt-oss thinks before answering; thinking counts towards max_tokens
         try:
             data = _send(p, body)
             return {**data["choices"][0]["message"], "provider": p.name, "model": p.model}
