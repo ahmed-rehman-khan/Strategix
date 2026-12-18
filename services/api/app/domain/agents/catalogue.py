@@ -96,12 +96,12 @@ def agent_types() -> list[dict[str, Any]]:
         {
             "id": "tool-using", "type": "Tool-using agent",
             "definition": "Perceives a situation, decides which tools to call to gather facts, then acts on what the tools return.",
-            "agents": ["Coach"],
+            "agents": ["Coach (rules)", "Coach (language model)"],
             "percept": "The position and whose turn it is", "state": "The facts its tools returned",
-            "decide": "Ordered rules over those facts: win, block, forced win, traps, your last move, the engine's plan",
-            "act": "Advice and a suggested move, checked against the legal moves",
-            "code": "app/domain/coach/tools.py · app/domain/coach/rule_coach.py",
-            "limit": "Its sentences come from fixed templates; a language-model coach can reword them later without changing the facts.",
+            "decide": "Ordered rules over those facts: win, block, forced win, traps, your last move, the engine's plan. The language-model coach also chooses which moves to check with tools before it explains",
+            "act": "Advice and a suggested move. The move always comes from the engine; the language model's text is checked and replaced by the rule advice if it names a move nobody checked",
+            "code": "app/domain/coach/tools.py · rule_coach.py · llm_coach.py",
+            "limit": "The rule coach speaks in fixed templates. The language-model coach reads better but depends on a free hosted model, so it is rate-limited and falls back to the rules when unavailable.",
         },
     ]
 

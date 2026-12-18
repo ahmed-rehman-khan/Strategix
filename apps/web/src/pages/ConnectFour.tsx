@@ -138,7 +138,7 @@ export default function ConnectFour() {
               </p>
             )}
           </section>
-          <CoachCard result={coach} error={coachError} busy={coaching} />
+          <CoachCard result={coach} error={coachError} busy={coaching} moves={moves} humanFirst={human === 1} />
           {settings.aiPanel && (
             <section className="card">
               <h2>Why the AI chose its move</h2>

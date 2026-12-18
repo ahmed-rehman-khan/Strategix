@@ -1,11 +1,13 @@
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.application.coach import coach_explanation
 from app.domain.agents.catalogue import catalogue
 from app.domain.agents.trace import trace
 from app.domain.coach.rule_coach import advise
+from app.infrastructure import llm
 
 router = APIRouter(tags=["agents"])
 
@@ -51,3 +53,24 @@ def coach(req: CoachRequest) -> dict[str, Any]:
         return advise(req.game, req.moves, req.human_first)
     except (ValueError, IndexError) as exc:
         raise _bad_position(ValueError(str(exc))) from exc
+
+
+@router.post("/coach/explain")
+def coach_explain(req: CoachRequest, request: Request) -> dict[str, Any]:
+    """The language-model coach: a short explanation grounded in the rule coach's facts and its own tool calls.
+    Falls back to the rule coach's sentences when no model is available or the model's text fails its checks."""
+    if req.game == "tictactoe" and len(req.moves) > 8:
+        raise HTTPException(422, "The move list is not a legal game.")
+    # Behind Caddy every request comes from the proxy; Caddy sets X-Forwarded-For to the real client address.
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client = forwarded or (request.client.host if request.client else "unknown")
+    try:
+        return coach_explanation(req.game, req.moves, req.human_first, client)
+    except (ValueError, IndexError) as exc:
+        raise _bad_position(ValueError(str(exc))) from exc
+
+
+@router.get("/coach/status")
+def coach_status() -> dict[str, Any]:
+    """Whether AI explanations are switched on, which models are used, and today's usage. Never returns keys."""
+    return llm.status()

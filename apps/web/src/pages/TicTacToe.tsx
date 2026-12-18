@@ -181,7 +181,7 @@ export default function TicTacToe() {
             )}
           </section>
 
-          <CoachCard result={coach} error={coachError} busy={coaching} />
+          <CoachCard result={coach} error={coachError} busy={coaching} moves={moves.map((m) => m.cell)} humanFirst={human === 1} />
 
           {settings.aiPanel && (
             <section className="card">

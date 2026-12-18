@@ -12,6 +12,11 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       DATABASE_URL: postgresql+psycopg://strategix:${POSTGRES_PASSWORD}@db:5432/strategix
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      LLM_DAILY_LIMIT: ${LLM_DAILY_LIMIT:-80}
     depends_on:
       db:
         condition: service_healthy

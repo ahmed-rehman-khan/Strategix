@@ -6,6 +6,7 @@ tools will serve the language-model coach later, so every tool has a name, a des
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Literal
 
 from app.domain.agents.connect4_search import C4Agent
@@ -97,6 +98,7 @@ def gives_away(pos: Position) -> list[int]:
     return out
 
 
+@lru_cache(maxsize=256)  # the rule coach, the trace and the language-model coach often ask about the same position
 def evaluate_moves(pos: Position) -> dict[str, Any]:
     """The engine's verdict on every legal move: value, chance of winning with best play after it, and its label."""
     if pos.kind == "tictactoe":

@@ -254,3 +254,12 @@ export interface TraceRow { agent: string; type: string; move: number; why: stri
 export const askCoach = (game: GameKind, moves: number[], humanFirst: boolean) => request<CoachResult>("/coach", post({ game, moves, human_first: humanFirst }));
 export const fetchAgents = () => request<AgentCatalogue>("/agents");
 export const traceAgents = (game: GameKind, moves: number[]) => request<{ game: GameKind; moves: number[]; agents: TraceRow[] }>("/agents/trace", post({ game, moves }));
+
+export interface CoachExplanation {
+  text: string; source: "llm" | "template"; hint: number; provider: string | null; model: string | null;
+  steps: { tool: string; args: Record<string, unknown>; result: Record<string, unknown> }[]; problems: string[]; note: string; ms: number; cached: boolean;
+}
+export interface CoachStatus { enabled: boolean; providers: { name: string; model: string; resting: boolean }[]; used_today: number; daily_limit: number }
+export const explainCoach = (game: GameKind, moves: number[], humanFirst: boolean) => request<CoachExplanation>("/coach/explain", post({ game, moves, human_first: humanFirst }));
+let statusPromise: Promise<CoachStatus> | null = null;
+export const coachStatus = () => (statusPromise ??= request<CoachStatus>("/coach/status").catch((e) => { statusPromise = null; throw e; }));

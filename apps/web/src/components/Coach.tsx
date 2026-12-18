@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { CoachResult, GameKind } from "../api";
+import { useEffect, useState } from "react";
+import { coachStatus, explainCoach, type CoachExplanation, type CoachResult, type GameKind } from "../api";
 
 const CELLS = ["top-left", "top", "top-right", "left", "centre", "right", "bottom-left", "bottom", "bottom-right"];
 export const placeName = (game: GameKind, move: number) => (game === "tictactoe" ? CELLS[move] : `column ${move + 1}`);
@@ -14,8 +14,24 @@ function args(a: Record<string, unknown>, game: GameKind) {
 }
 
 /** The coach's advice for the player to move, with the tool calls and rules behind it on request. */
-export function CoachCard({ result, error, busy }: { result: CoachResult | null; error: string; busy: boolean }) {
+export function CoachCard({ result, error, busy, moves, humanFirst }: { result: CoachResult | null; error: string; busy: boolean; moves: number[]; humanFirst: boolean }) {
   const [open, setOpen] = useState(false);
+  const [ai, setAi] = useState<CoachExplanation | null>(null);
+  const [aiState, setAiState] = useState<"off" | "loading" | "done" | "failed">("off");
+
+  useEffect(() => {
+    setAi(null); setAiState("off");
+    if (!result) return;
+    let live = true;
+    coachStatus()
+      .then((st) => {
+        if (!live || !st.enabled) return;
+        setAiState("loading");
+        return explainCoach(result.game, moves, humanFirst).then((r) => { if (live) { setAi(r); setAiState("done"); } });
+      })
+      .catch(() => { if (live) setAiState("failed"); });
+    return () => { live = false; };
+  }, [result]);
   if (!result && !error && !busy) return null;
   return (
     <section className="card coach reveal" aria-live="polite">
@@ -24,6 +40,13 @@ export function CoachCard({ result, error, busy }: { result: CoachResult | null;
       {error && <p className="err" role="alert">{error}</p>}
       {result && (
         <>
+          {aiState === "loading" && <div className="skeleton ai-wait" aria-label="Writing an explanation" />}
+          {ai?.source === "llm" && (
+            <div className="ai-say reveal">
+              <p>{ai.text}</p>
+              <p className="note flush">Written by {ai.model} from the facts below{ai.steps.length ? `, after checking ${ai.steps.length} move${ai.steps.length > 1 ? "s" : ""} with the engine` : ""}. Checked before showing: it may only name moves the engine has looked at.</p>
+            </div>
+          )}
           <ul className="advice">
             {result.advice.map((a, i) => <li key={i} className={`tone-${a.tone}`}><span className="dot" aria-hidden="true" />{a.text}</li>)}
           </ul>
@@ -45,6 +68,15 @@ export function CoachCard({ result, error, busy }: { result: CoachResult | null;
                   ))}</tbody>
                 </table>
               </div>
+              {ai && ai.source === "llm" && ai.steps.length > 0 && (
+                <>
+                  <h3>Tools the language model called</h3>
+                  <ul className="rules">{ai.steps.map((s, i) => <li key={i}>{s.tool}({Object.values(s.args).map(String).join(", ")}) → {String(s.result.error ?? s.result.label ?? (s.result.line as string[] | undefined)?.join(", ") ?? "")}</li>)}</ul>
+                </>
+              )}
+              {ai && ai.source === "template" && <p className="note">{ai.note}{ai.problems.length ? ` (${ai.problems.join("; ")})` : ""}</p>}
+              {aiState === "failed" && <p className="note">The AI explanation could not be loaded; the advice above is the rule-based coach's.</p>}
+              <h3>Rules, in order</h3>
               <ol className="rules">
                 {result.rules.map((r) => <li key={r.id} className={r.fired ? "fired" : ""}>{r.label}{r.fired ? " · fired" : ""}</li>)}
               </ol>
