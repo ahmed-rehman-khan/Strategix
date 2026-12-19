@@ -1,4 +1,4 @@
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.infrastructure.db import get_db
@@ -12,3 +12,10 @@ def current_player(authorization: str | None = Header(default=None), db: Session
     if player is None:
         raise HTTPException(401, "Missing or invalid token.")
     return player
+
+
+def client_id(request: Request) -> str:
+    """The caller's address, for rate limits. Behind Caddy every request comes from the proxy; Caddy sets
+    X-Forwarded-For to the real client address."""
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return forwarded or (request.client.host if request.client else "unknown")

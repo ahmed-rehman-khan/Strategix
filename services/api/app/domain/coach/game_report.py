@@ -1,0 +1,146 @@
+"""Post-game written report: the engine's review of a finished game, retold by a language model.
+
+The same rule as the coach: the engine computes, the model only explains. The model gets a list of facts taken from
+the stored review and no board. Its text is checked before anyone sees it: every number and every move it names must
+come from the facts, it may not invent threats, and it may not contradict the result. Otherwise the template report,
+built from the same facts, is shown instead.
+"""
+import re
+import time
+from typing import Any
+
+from app.domain.coach.llm_coach import THREAT_WORDS, Chat, ChatFailed, mentioned
+from app.domain.coach.tools import GameKind, place
+
+MAX_CHARS = 1100
+RESULT_WORDS = {"win": "won", "loss": "lost", "draw": "drew"}
+_CONTRADICTS = {
+    "win": re.compile(r"\byou (?:lost|drew)\b|\b(?:a|the) (?:loss|draw)\b", re.I),
+    "loss": re.compile(r"\byou (?:won|drew)\b|\b(?:a|the) (?:win|victory|draw)\b", re.I),
+    "draw": re.compile(r"\byou (?:won|lost)\b|\b(?:a|the) (?:win|victory|loss)\b", re.I),
+}
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
+SYSTEM = (
+    "You are the coach on Strategix, a site for learning board games against AI. Write a short report on a finished "
+    "game for the player: 3 to 5 sentences (at most 120 words), plain text, no lists, headings or markdown. You cannot "
+    "see the board: use only the facts below, copy numbers exactly as written, and name moves exactly as written (for "
+    "example 'column 4' or 'the top-left square'). Never describe threats, lines or pieces. Say how the game went, "
+    "name the turning point if there is one, and end with one concrete lesson taken from the facts. Be honest and "
+    "encouraging."
+)
+
+
+def _pct(p: float) -> str:
+    return f"{round(p * 100)}%"
+
+
+def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tuple[list[str], set[int]]:
+    """Fact sentences for the model and the template, and every move they name."""
+    moves, summary = analysis["moves"], analysis["summary"]
+    human = [m for m in moves if m["by"] == "human"]
+    named: set[int] = set()
+    game = "Tic-Tac-Toe" if kind == "tictactoe" else "Connect Four"
+    clean = sum(m["label"] in ("best", "good") for m in human)
+    facts = [
+        f"Game: {game} against the AI player '{opponent}'. The player {RESULT_WORDS[analysis['result']]} after {len(moves)} moves in total.",
+        f"The player's accuracy: {summary['human']['accuracy']}%. The AI's accuracy: {summary['ai']['accuracy']}%.",
+        f"{clean} of the player's {len(human)} moves were rated best or good.",
+    ]
+    errors = {label: summary["human"]["counts"].get(label, 0) for label in ("inaccuracy", "mistake", "blunder")}
+    if any(errors.values()):
+        facts.append("The player's errors: " + ", ".join(f"{n} {label}{'s' if n > 1 else ''}" for label, n in errors.items() if n) + ".")
+    else:
+        facts.append("The player made no inaccuracies, mistakes or blunders.")
+    if moves:
+        peak = max(moves, key=lambda m: m["p_after"])
+        start, end = _pct(moves[0]["p_before"]), _pct(moves[-1]["p_after"])
+        if peak["p_after"] > moves[0]["p_before"] + 0.05:
+            facts.append(f"The player's chance of winning with best play started at {start}, was highest at "
+                         f"{_pct(peak['p_after'])} after move {peak['ply'] + 1} and ended at {end}.")
+        else:
+            facts.append(f"The player's chance of winning with best play started at {start} and ended at {end}.")
+    for ply in sorted(analysis["critical"]):
+        m = moves[ply]
+        named.update((m["cell"], m["best"]))
+        who = "The player" if m["by"] == "human" else "The AI"
+        facts.append(f"Move {ply + 1} ({m['label']}): {who} played {place(kind, m['cell'])} where the engine preferred "
+                     f"{place(kind, m['best'])}; the player's chance of winning went from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
+    if not analysis["critical"]:
+        facts.append("No move by either side gave away much.")
+    worst = next((moves[p] for p in analysis["critical"] if moves[p]["by"] == "human"), None)
+    if worst:
+        facts.append(f"Lesson: at move {worst['ply'] + 1}, {place(kind, worst['best'])} was the move to find.")
+    elif analysis["result"] != "win":
+        facts.append("Lesson: the player made no costly move; the result came from the AI's accurate play.")
+    else:
+        facts.append("Lesson: keep playing the same way; the player's moves held up against the engine.")
+    return facts, named
+
+
+def template_report(kind: GameKind, analysis: dict[str, Any], opponent: str) -> str:
+    """The plain report, from the same review, shown when no model is available or its text fails the checks."""
+    moves, summary = analysis["moves"], analysis["summary"]
+    out = [f"You {RESULT_WORDS[analysis['result']]} against {opponent} after {len(moves)} moves, with "
+           f"{summary['human']['accuracy']}% accuracy (the AI: {summary['ai']['accuracy']}%)."]
+    mine = [moves[p] for p in analysis["critical"] if moves[p]["by"] == "human"]
+    theirs = [moves[p] for p in analysis["critical"] if moves[p]["by"] == "ai"]
+    if mine:
+        m = mine[0]
+        out.append(f"The turning point was move {m['ply'] + 1}: you played {place(kind, m['cell'])}, but "
+                   f"{place(kind, m['best'])} was the move to find, and your chance of winning fell from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
+    else:
+        out.append("None of your moves gave away much.")
+    if theirs:
+        m = theirs[0]
+        out.append(f"The AI slipped too, at move {m['ply'] + 1} ({place(kind, m['cell'])} instead of {place(kind, m['best'])}).")
+    return " ".join(out)
+
+
+def check_report(kind: GameKind, text: str, facts: list[str], named: set[int], result: str) -> list[str]:
+    """Reasons to reject the model's report (empty list means it passed)."""
+    problems = []
+    joined = "\n".join(facts)
+    if not text.strip():
+        problems.append("empty reply")
+    if len(text) > MAX_CHARS:
+        problems.append("too long")
+    if "```" in text or re.search(r"^\s*[-*#]\s|\*\*", text, re.M):
+        problems.append("used markdown")
+    if THREAT_WORDS.search(text):
+        problems.append("described threats or lines that the review does not mention")
+    if _CONTRADICTS[result].search(text):
+        problems.append("contradicted the result")
+    known = {float(n) for n in _NUMBER.findall(joined)}  # compared as values, so "100%" matches "100.0%"
+    stray = sorted({n for n in _NUMBER.findall(text) if float(n) not in known}, key=float)
+    if stray:
+        problems.append("used numbers that are not in the facts: " + ", ".join(stray))
+    moves = mentioned(kind, text)
+    if moves is None:
+        problems.append("named a column that does not exist")
+    elif moves - named:
+        problems.append("named moves the review does not mention: " + ", ".join(place(kind, m) for m in sorted(moves - named)))
+    return problems
+
+
+def write_report(kind: GameKind, analysis: dict[str, Any], opponent: str, chat: Chat) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    facts, named = report_facts(kind, analysis, opponent)
+    fallback = template_report(kind, analysis, opponent)
+    provider = model = None
+
+    def done(source: str, body: str, problems: list[str], note: str = "") -> dict[str, Any]:
+        return {"text": body.strip(), "source": source, "provider": provider, "model": model, "facts": facts,
+                "problems": problems, "note": note, "ms": round((time.perf_counter() - t0) * 1000, 1)}
+
+    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Facts from the engine's review:\n" + "\n".join(f"- {f}" for f in facts)}]
+    try:
+        reply = chat(messages, None)
+    except ChatFailed as exc:
+        return done("template", fallback, [], f"No AI report: {exc}" if str(exc) else "No AI report available.")
+    provider, model = reply.get("provider"), reply.get("model")
+    text = reply.get("content") or ""
+    problems = check_report(kind, text, facts, named, analysis["result"])
+    if problems:
+        return done("template", fallback, problems, "The AI report failed its checks, so the plain report is shown.")
+    return done("llm", text, [])

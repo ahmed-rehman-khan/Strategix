@@ -68,6 +68,11 @@ def play_to_analysis(page, tag: str, route: str, move_selector: str, via_dialog:
         page.click(".side-cards button:has-text('Analyse game')")
     page.wait_for_selector(".review-anchor", timeout=40000)
     page.wait_for_timeout(1500)
+    page.click("button:has-text('Write the report')")  # no model key locally: the plain report must appear
+    page.wait_for_selector(".ai-say", timeout=20000)
+    page.wait_for_timeout(500)
+    page.locator(".ai-say").scroll_into_view_if_needed()
+    page.screenshot(path=str(OUT / f"{tag}-report.png"))
     r = page.evaluate(OVERFLOW)
     bad = bool(r["scrollW"] > r["clientW"] + 1 or r["bad"])
     print(f"{tag:30s} {'OVERFLOW ' + str(r) if bad else 'ok'}")

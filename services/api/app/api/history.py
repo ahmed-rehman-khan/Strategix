@@ -1,13 +1,14 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import current_player
+from app.api.deps import client_id, current_player
 from app.application.analysis import analyse_later, analyse_on_save_enabled, ensure_analysis
+from app.application.coach import game_report
 from app.domain.games.connect4 import ConnectFour
 from app.domain.games.tictactoe import TicTacToe, winner
 from app.infrastructure.db import get_db
@@ -154,6 +155,16 @@ def game_analysis(game_id: str, player: Player = Depends(current_player), db: Se
     if g is None or g.player_id != player.id:
         raise HTTPException(404, "Game not found.")
     return ensure_analysis(db, g)
+
+
+@router.post("/{game_id}/report")
+def written_report(game_id: str, request: Request, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """A short written report on one of the player's games, by the language model from the engine's review, checked
+    against the review's facts. Falls back to a plain template report built from the same facts."""
+    g = db.get(Game, game_id)
+    if g is None or g.player_id != player.id:
+        raise HTTPException(404, "Game not found.")
+    return game_report(db, g, client_id(request))
 
 
 @router.get("/{game_id}")

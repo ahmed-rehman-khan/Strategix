@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { fetchGame, fetchHistory, fetchReview, fetchStats, type GameDetail, type GameSummary, type MoveReview, type Review, type Stats } from "../api";
 import { buildGrid, C4Board } from "../components/C4Board";
+import { placeName } from "../components/Coach";
+import { GameReportCard } from "../components/GameReportCard";
 import { Grid } from "../components/Grid";
 import { Mark } from "../components/Mark";
 import { REASONS } from "../reasons";
@@ -39,7 +41,7 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
   const sx = (i: number) => L + (i / n) * (W - L - R);
   const sy = (p: number) => T + (1 - p) * (H - T - B);
   const pts = [review.moves[0].p_before, ...review.moves.map((m) => m.p_after)];
-  const where = (c: number) => (g.game === "connect4" ? `column ${c + 1}` : `cell ${c + 1}`);
+  const where = (c: number) => placeName(g.game, c);
   return (
     <div className="stack">
       <div className={`play review-row ${g.game === "connect4" ? "c4play" : ""}`}>
@@ -53,7 +55,8 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
           </section>
         ))}
       </div>
-      <section className="card reveal" style={{ "--i": 2 } as CSSProperties}>
+      <GameReportCard gameId={g.id} stored={review.report} index={2} />
+      <section className="card reveal" style={{ "--i": 3 } as CSSProperties}>
         <h2>Your chances over the game</h2>
         <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Your chance of winning after each move, with best play from both sides">
           {[0, 0.5, 1].map((p) => <g key={p}><line className="grid" x1={L} x2={W - R} y1={sy(p)} y2={sy(p)} /><text className="ax" x={L - 6} y={sy(p) + 4} textAnchor="end">{Math.round(p * 100)}%</text></g>)}
@@ -67,7 +70,7 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
         <p className="legend"><i className="k" style={{ background: "var(--good)" }} />Best or good <i className="k" style={{ background: "var(--warn)" }} />Inaccuracy <i className="k" style={{ background: "var(--bad)" }} />Mistake or blunder · click a dot to jump to that move</p>
         <p className="note">Each point is your chance of winning with best play from both sides after that move{review.depth ? `, judged by an engine searching ${review.depth} moves ahead` : ", computed exactly"}.</p>
       </section>
-      <section className="card reveal" style={{ "--i": 3 } as CSSProperties}>
+      <section className="card reveal" style={{ "--i": 4 } as CSSProperties}>
         <h2>Critical moments</h2>
         {review.critical.length === 0 ? <p className="note">No move gave away much. A clean game.</p> : (
           <ul className="findings">
@@ -128,7 +131,7 @@ function Replay({ id, ply, auto, onBack }: { id: string; ply?: number; auto?: bo
   const cur = step > 0 ? g.moves[step - 1] : null;
   const mv = review && step > 0 ? review.moves[step - 1] : undefined;
   const bestCell = mv && mv.best !== mv.cell && mv.label !== "forced" ? mv.best : null;
-  const where = (c: number) => (g.game === "connect4" ? `column ${c + 1}` : `cell ${c + 1}`);
+  const where = (c: number) => placeName(g.game, c);
 
   return (
     <>

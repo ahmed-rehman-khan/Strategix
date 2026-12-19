@@ -382,3 +382,4 @@ select.input { appearance: auto; }
 .ai-say { margin: .1rem 0 1rem; padding: .75rem .9rem; border-radius: 10px; background: var(--panel-2); }
 .ai-say > p:first-child { margin: 0 0 .5rem; line-height: 1.55; }
 .ai-off { margin-bottom: .8rem; }
+.report-go { margin-top: .8rem; min-height: 44px; }

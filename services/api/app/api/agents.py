@@ -3,6 +3,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.api.deps import client_id
 from app.application.coach import coach_explanation
 from app.domain.agents.catalogue import catalogue
 from app.domain.agents.trace import trace
@@ -61,11 +62,8 @@ def coach_explain(req: CoachRequest, request: Request) -> dict[str, Any]:
     Falls back to the rule coach's sentences when no model is available or the model's text fails its checks."""
     if req.game == "tictactoe" and len(req.moves) > 8:
         raise HTTPException(422, "The move list is not a legal game.")
-    # Behind Caddy every request comes from the proxy; Caddy sets X-Forwarded-For to the real client address.
-    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    client = forwarded or (request.client.host if request.client else "unknown")
     try:
-        return coach_explanation(req.game, req.moves, req.human_first, client)
+        return coach_explanation(req.game, req.moves, req.human_first, client_id(request))
     except (ValueError, IndexError) as exc:
         raise _bad_position(ValueError(str(exc))) from exc
 

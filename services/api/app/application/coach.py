@@ -5,9 +5,14 @@ import time
 from collections import OrderedDict, deque
 from typing import Any
 
+from sqlalchemy.orm import Session
+
+from app.application.analysis import ensure_analysis
+from app.domain.coach.game_report import write_report
 from app.domain.coach.llm_coach import explain
 from app.domain.coach.tools import GameKind
 from app.infrastructure import llm
+from app.infrastructure.models import Analysis, Game
 
 CACHE_SIZE = 512
 log = logging.getLogger("strategix.coach")
@@ -56,6 +61,30 @@ def coach_explanation(kind: GameKind, moves: list[int], human_first: bool, clien
             _cache[key] = result
             if len(_cache) > CACHE_SIZE:
                 _cache.popitem(last=False)
+    return {**result, "cached": False}
+
+
+def game_report(db: Session, g: Game, client: str) -> dict[str, Any]:
+    """The written report for one finished game. A model-written report is stored with the game's analysis, so each
+    game costs at most one successful model call; the template report is never stored, so a later request can retry."""
+    analysis = ensure_analysis(db, g)
+    if analysis.get("report"):
+        return {**analysis["report"], "cached": True}
+    kind: GameKind = "tictactoe" if g.game == "tictactoe" else "connect4"
+    if not llm.configured():
+        chat = _unavailable("No language model is configured on this server.")
+    elif not _allow(client):
+        chat = _unavailable("You asked for several AI texts in a minute; wait a moment.")
+    else:
+        chat = _chat
+    result = write_report(kind, analysis, g.label, chat)
+    if result["source"] == "template":
+        log.warning("report fallback: %s %s", result["note"], "; ".join(result["problems"]))
+    else:
+        row = db.get(Analysis, g.id)
+        if row is not None:
+            row.data = {**row.data, "report": result}  # a new dict, so SQLAlchemy sees the JSON change
+            db.commit()
     return {**result, "cached": False}
 
 
