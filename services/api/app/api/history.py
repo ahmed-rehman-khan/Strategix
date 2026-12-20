@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import client_id, current_player
 from app.application.analysis import analyse_later, analyse_on_save_enabled, ensure_analysis
-from app.application.coach import game_report
+from app.application.coach import current_report, game_report
 from app.domain.games.connect4 import ConnectFour
 from app.domain.games.tictactoe import TicTacToe, winner
 from app.infrastructure.db import get_db
@@ -154,7 +154,9 @@ def game_analysis(game_id: str, player: Player = Depends(current_player), db: Se
     g = db.get(Game, game_id)
     if g is None or g.player_id != player.id:
         raise HTTPException(404, "Game not found.")
-    return ensure_analysis(db, g)
+    data = ensure_analysis(db, g)
+    report = current_report(data)
+    return {**{k: v for k, v in data.items() if k != "report"}, **({"report": report} if report else {})}
 
 
 @router.post("/{game_id}/report")

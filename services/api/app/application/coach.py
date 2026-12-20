@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.application.analysis import ensure_analysis
-from app.domain.coach.game_report import write_report
+from app.domain.coach.game_report import VERSION, write_report
 from app.domain.coach.llm_coach import explain
 from app.domain.coach.tools import GameKind
 from app.infrastructure import llm
@@ -68,8 +68,9 @@ def game_report(db: Session, g: Game, client: str) -> dict[str, Any]:
     """The written report for one finished game. A model-written report is stored with the game's analysis, so each
     game costs at most one successful model call; the template report is never stored, so a later request can retry."""
     analysis = ensure_analysis(db, g)
-    if analysis.get("report"):
-        return {**analysis["report"], "cached": True}
+    stored = current_report(analysis)
+    if stored:
+        return {**stored, "cached": True}
     kind: GameKind = "tictactoe" if g.game == "tictactoe" else "connect4"
     if not llm.configured():
         chat = _unavailable("No language model is configured on this server.")
@@ -86,6 +87,12 @@ def game_report(db: Session, g: Game, client: str) -> dict[str, Any]:
             row.data = {**row.data, "report": result}  # a new dict, so SQLAlchemy sees the JSON change
             db.commit()
     return {**result, "cached": False}
+
+
+def current_report(analysis: dict[str, Any]) -> dict[str, Any] | None:
+    """The stored report, unless it was written under older facts or checks."""
+    report = analysis.get("report")
+    return report if report and report.get("version") == VERSION else None
 
 
 def _unavailable(reason: str) -> Any:

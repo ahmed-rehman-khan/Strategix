@@ -13,6 +13,7 @@ from app.domain.coach.llm_coach import THREAT_WORDS, Chat, ChatFailed, mentioned
 from app.domain.coach.tools import GameKind, place
 
 MAX_CHARS = 1100
+VERSION = 2  # raise when the facts or checks change, so reports stored under older rules are written again
 RESULT_WORDS = {"win": "won", "loss": "lost", "draw": "drew"}
 _CONTRADICTS = {
     "win": re.compile(r"\byou (?:lost|drew)\b|\b(?:a|the) (?:loss|draw)\b", re.I),
@@ -20,19 +21,28 @@ _CONTRADICTS = {
     "draw": re.compile(r"\byou (?:won|lost)\b|\b(?:a|the) (?:win|victory|loss)\b", re.I),
 }
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
+# When something happened may only be said by move number: "a few later mistakes" was an invented claim.
+_TIMING = re.compile(r"\b(early|earlier|opening|late|later|endgame|end ?game|middle ?game|mid-?game|beginning)\b", re.I)
+# Comparisons need the facts' numbers: "much higher" has none behind it.
+_VAGUE = re.compile(r"\b(much|far|significantly|dramatically|greatly|considerably|a lot)\s+(higher|lower|better|worse|more|less|stronger|weaker)\b", re.I)
 
 SYSTEM = (
     "You are the coach on Strategix, a site for learning board games against AI. Write a short report on a finished "
     "game for the player: 3 to 5 sentences (at most 120 words), plain text, no lists, headings or markdown. You cannot "
     "see the board: use only the facts below, copy numbers exactly as written, and name moves exactly as written (for "
     "example 'column 4' or 'the top-left square'). Never describe threats, lines or pieces. Say how the game went, "
-    "name the turning point if there is one, and end with one concrete lesson taken from the facts. Be honest and "
-    "encouraging."
+    "name the turning point if there is one, and end with one concrete lesson taken from the facts. Say when something "
+    "happened only by its move number (never 'early', 'late' or 'later'), and compare chances only with the numbers "
+    "given. Do not mention errors other than those listed. Be honest and encouraging."
 )
 
 
 def _pct(p: float) -> str:
     return f"{round(p * 100)}%"
+
+
+def _join(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tuple[list[str], set[int]]:
@@ -50,6 +60,10 @@ def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tup
     errors = {label: summary["human"]["counts"].get(label, 0) for label in ("inaccuracy", "mistake", "blunder")}
     if any(errors.values()):
         facts.append("The player's errors: " + ", ".join(f"{n} {label}{'s' if n > 1 else ''}" for label, n in errors.items() if n) + ".")
+        wrong = [m for m in human if m["label"] in errors]
+        facts.append("They came at " + _join([f"move {m['ply'] + 1} ({m['label']})" for m in wrong]) + ".")
+        if wrong[-1]["ply"] < human[-1]["ply"]:
+            facts.append(f"After move {wrong[-1]['ply'] + 1}, every move by the player was rated best, good or forced.")
     else:
         facts.append("The player made no inaccuracies, mistakes or blunders.")
     if moves:
@@ -109,6 +123,10 @@ def check_report(kind: GameKind, text: str, facts: list[str], named: set[int], r
         problems.append("used markdown")
     if THREAT_WORDS.search(text):
         problems.append("described threats or lines that the review does not mention")
+    if _TIMING.search(text):
+        problems.append(f"said when something happened without a move number ('{_TIMING.search(text).group(0)}')")  # type: ignore[union-attr]
+    if _VAGUE.search(text):
+        problems.append(f"made a comparison with no number behind it ('{_VAGUE.search(text).group(0)}')")  # type: ignore[union-attr]
     if _CONTRADICTS[result].search(text):
         problems.append("contradicted the result")
     known = {float(n) for n in _NUMBER.findall(joined)}  # compared as values, so "100%" matches "100.0%"
@@ -130,7 +148,7 @@ def write_report(kind: GameKind, analysis: dict[str, Any], opponent: str, chat: 
     provider = model = None
 
     def done(source: str, body: str, problems: list[str], note: str = "") -> dict[str, Any]:
-        return {"text": body.strip(), "source": source, "provider": provider, "model": model, "facts": facts,
+        return {"version": VERSION, "text": body.strip(), "source": source, "provider": provider, "model": model, "facts": facts,
                 "problems": problems, "note": note, "ms": round((time.perf_counter() - t0) * 1000, 1)}
 
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Facts from the engine's review:\n" + "\n".join(f"- {f}" for f in facts)}]

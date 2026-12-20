@@ -31,7 +31,7 @@ export function GameReportCard({ gameId, stored, index }: { gameId: string; stor
           )}
           <div className="ai-say">
             <p>{report.text}</p>
-            <p className="note flush">{report.source === "llm" ? `Written by ${report.model} from the facts below. Every number and move it names was checked against the engine's review.` : "Built directly from the facts below."}</p>
+            <p className="note flush">{report.source === "llm" ? `Written by ${report.model} from the facts below. Checked against the review: its numbers, moves and result must match, and it may say when something happened only by move number. The wording is the model's own.` : "Built directly from the facts below."}</p>
           </div>
           <button className="link coach-more" onClick={() => setOpen((o) => !o)} aria-expanded={open}>{open ? "Hide the facts" : "The facts it was given"}</button>
           {open && (

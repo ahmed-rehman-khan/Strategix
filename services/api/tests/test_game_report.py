@@ -26,6 +26,7 @@ def test_facts_name_the_turning_point_and_its_moves() -> None:
     facts, named = report_facts("tictactoe", blunder_game(), OPPONENT)
     text = "\n".join(facts)
     assert "The player lost after 6 moves" in text and "71.2%" in text
+    assert "They came at move 5 (blunder)." in text and "After move" not in text  # the blunder was the player's last move
     assert "Move 5 (blunder)" in text and "the bottom-left square" in text and named == {3, 6}
 
 
@@ -44,11 +45,31 @@ def test_grounded_report_is_accepted() -> None:
     ("You won this one. Move 5 was the key moment.", "contradicted"),
     ("**Summary**: you lost at move 5.", "markdown"),
     ("", "empty"),
+    ("You lost after move 5 despite a few later mistakes.", "without a move number"),
+    ("You lost. The bottom-left square at move 5 would have kept your chances much higher.", "no number behind it"),
 ])
 def test_ungrounded_reports_fall_back_to_the_template(text: str, problem: str) -> None:
     r = write_report("tictactoe", blunder_game(), OPPONENT, scripted({"content": text}))
     assert r["source"] == "template" and any(problem in p for p in r["problems"])
     assert r["text"].startswith(f"You lost against {OPPONENT} after 6 moves, with 71.2% accuracy") and "move 5" in r["text"]
+
+
+def test_facts_say_when_the_errors_stopped() -> None:
+    mv = lambda ply, by, label: {"ply": ply, "by": by, "cell": 0, "best": 0, "label": label, "loss": 0.0, "p_before": 0.5, "p_after": 0.5}  # noqa: E731
+    moves = [mv(0, "human", "mistake"), mv(1, "ai", "best"), mv(2, "human", "best"), mv(3, "ai", "best"), mv(4, "human", "forced")]
+    side = {"accuracy": 80.0, "counts": {"mistake": 1}}
+    facts, _ = report_facts("connect4", {"result": "draw", "moves": moves, "summary": {"human": side, "ai": side}, "critical": []}, OPPONENT)
+    assert "They came at move 1 (mistake)." in facts and "After move 1, every move by the player was rated best, good or forced." in facts
+
+
+def test_reports_stored_under_older_rules_are_written_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    game_id, h = save_blunder_game()
+    monkeypatch.setattr(coach_app.llm, "configured", lambda: ["fake"])
+    monkeypatch.setattr(coach_app, "_chat", scripted({"content": GOOD}, {"content": GOOD}))
+    client.post(f"/history/{game_id}/report", headers=h)
+    monkeypatch.setattr(coach_app, "VERSION", 99)
+    assert "report" not in client.get(f"/history/{game_id}/analysis", headers=h).json()
+    assert not client.post(f"/history/{game_id}/report", headers=h).json()["cached"]
 
 
 def test_numbers_match_by_value() -> None:
