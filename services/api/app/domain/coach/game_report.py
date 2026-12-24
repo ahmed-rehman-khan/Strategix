@@ -13,7 +13,7 @@ from app.domain.coach.llm_coach import THREAT_WORDS, Chat, ChatFailed, mentioned
 from app.domain.coach.tools import GameKind, place
 
 MAX_CHARS = 1100
-VERSION = 2  # raise when the facts or checks change, so reports stored under older rules are written again
+VERSION = 3  # raise when the facts or checks change, so reports stored under older rules are written again
 RESULT_WORDS = {"win": "won", "loss": "lost", "draw": "drew"}
 _CONTRADICTS = {
     "win": re.compile(r"\byou (?:lost|drew)\b|\b(?:a|the) (?:loss|draw)\b", re.I),
@@ -77,9 +77,12 @@ def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tup
     for ply in sorted(analysis["critical"]):
         m = moves[ply]
         named.update((m["cell"], m["best"]))
-        who = "The player" if m["by"] == "human" else "The AI"
-        facts.append(f"Move {ply + 1} ({m['label']}): {who} played {place(kind, m['cell'])} where the engine preferred "
-                     f"{place(kind, m['best'])}; the player's chance of winning went from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
+        if m["by"] == "human":
+            facts.append(f"Move {ply + 1}, the player's {m['label']}: the player played {place(kind, m['cell'])} where the engine preferred "
+                         f"{place(kind, m['best'])}; the player's chance of winning fell from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
+        else:  # the AI's error helps the player, so the player's chance rises
+            facts.append(f"Move {ply + 1}, the AI's {m['label']} (not the player's): the AI played {place(kind, m['cell'])} where the engine "
+                         f"preferred {place(kind, m['best'])}; the player's chance of winning rose from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
     if not analysis["critical"]:
         facts.append("No move by either side gave away much.")
     worst = next((moves[p] for p in analysis["critical"] if moves[p]["by"] == "human"), None)

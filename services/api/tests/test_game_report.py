@@ -27,7 +27,7 @@ def test_facts_name_the_turning_point_and_its_moves() -> None:
     text = "\n".join(facts)
     assert "The player lost after 6 moves" in text and "71.2%" in text
     assert "They came at move 5 (blunder)." in text and "After move" not in text  # the blunder was the player's last move
-    assert "Move 5 (blunder)" in text and "the bottom-left square" in text and named == {3, 6}
+    assert "Move 5, the player's blunder: the player played the left square" in text and "fell from 50% to 0%" in text and "the bottom-left square" in text and named == {3, 6}
 
 
 def test_grounded_report_is_accepted() -> None:
@@ -70,6 +70,16 @@ def test_reports_stored_under_older_rules_are_written_again(monkeypatch: pytest.
     monkeypatch.setattr(coach_app, "VERSION", 99)
     assert "report" not in client.get(f"/history/{game_id}/analysis", headers=h).json()
     assert not client.post(f"/history/{game_id}/report", headers=h).json()["cached"]
+
+
+def test_ai_errors_are_kept_apart_from_the_players() -> None:
+    mv = lambda ply, by, label, b, a: {"ply": ply, "by": by, "cell": 2, "best": 3, "label": label, "loss": 0.3, "p_before": b, "p_after": a}  # noqa: E731
+    moves = [mv(0, "human", "best", 0.5, 0.5), mv(1, "ai", "mistake", 0.5, 0.8), mv(2, "human", "best", 0.8, 0.8)]
+    side = {"accuracy": 90.0, "counts": {}}
+    facts, _ = report_facts("connect4", {"result": "win", "moves": moves, "summary": {"human": side, "ai": side}, "critical": [1]}, OPPONENT)
+    line = next(f for f in facts if f.startswith("Move 2"))
+    assert "the AI's mistake (not the player's)" in line and "rose from 50% to 80%" in line
+    assert "The player made no inaccuracies, mistakes or blunders." in facts
 
 
 def test_numbers_match_by_value() -> None:
