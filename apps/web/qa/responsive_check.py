@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 WEB, API = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/")
 OUT = Path(sys.argv[3] if len(sys.argv) > 3 else "qa-screenshots")
 OUT.mkdir(parents=True, exist_ok=True)
-ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena", "/profile", "/agents"]
+ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena", "/profile", "/agents", "/play"]
 VIEWPORTS = {"phone": (390, 844), "tablet": (820, 1180), "desktop": (1280, 800)}
 OVERFLOW = """() => {
   const w = document.documentElement.clientWidth, bad = [];
@@ -260,12 +260,87 @@ def agents_flow(page, tag: str) -> int:
     return bad
 
 
+def online_flow(browser, tag: str, opts: dict) -> int:
+    """Two separate guests play each other: an invite link game of Tic-Tac-Toe (with a reload mid-game to test
+    reconnecting, then a rematch), and a Connect Four quick match."""
+    pages, errors, problems = [], [], 0
+    for _ in range(2):
+        ctx = browser.new_context(**opts)
+        pg = ctx.new_page()
+        pg.on("pageerror", lambda e: errors.append(f"page error: {e}"))
+        pg.on("console", lambda m: errors.append(f"console: {m.text[:120]}") if m.type == "error" and "ERR_NAME_NOT_RESOLVED" not in m.text else None)
+        pg.goto(f"{WEB}/#/play")
+        pg.wait_for_function("document.querySelector('.who b') && !document.querySelector('.who b').textContent.includes('Starting')", timeout=15000)
+        pages.append(pg)
+    a, b = pages
+    sub = lambda pg: pg.locator("p.sub").inner_text()  # noqa: E731
+    try:
+        a.click("button:has-text('Invite a friend')")
+        a.wait_for_selector(".room-code", timeout=10000)
+        problems += check(a, f"{tag}-online-invite")
+        a.screenshot(path=str(OUT / f"{tag}-online-invite.png"), full_page=True)
+        code = a.locator(".room-code").inner_text()
+        b.goto(f"{WEB}/#/play/{code}")
+        for pg in (a, b):
+            pg.wait_for_function("['Your move', \"'s move\"].some(t => document.querySelector('p.sub').textContent.includes(t))", timeout=10000)
+        x, o = (a, b) if "Your move" in sub(a) else (b, a)
+        for i, cell in enumerate([0, 3, 1, 4]):
+            pg = x if i % 2 == 0 else o
+            pg.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=10000)
+            pg.locator(".board .cell").nth(cell).click()
+            pg.wait_for_function(f"document.querySelectorAll('.board .cell .mark').length === {i + 1}", timeout=10000)
+        o.reload()  # reconnect: the board must come back from the server
+        o.wait_for_function("document.querySelectorAll('.board .cell .mark').length === 4", timeout=15000)
+        x.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=10000)
+        x.locator(".board .cell").nth(2).click()
+        x.wait_for_function("document.querySelector('p.sub').textContent.startsWith('You won')", timeout=10000)
+        o.wait_for_function("document.querySelector('p.sub').textContent.endsWith(' won')", timeout=10000)
+        o.wait_for_timeout(500)
+        o.screenshot(path=str(OUT / f"{tag}-online-over.png"), full_page=True)
+        problems += check(o, f"{tag}-online-over")
+        x.click("button:has-text('Play again')")
+        o.wait_for_selector("button:has-text('Accept rematch')", timeout=10000)
+        o.click("button:has-text('Accept rematch')")
+        for pg in (a, b):
+            pg.wait_for_function(f"!location.hash.includes('{code}') && document.querySelector('p.sub').textContent.match(/move$/)", timeout=10000)
+        if "Your move" not in sub(o):
+            print(f"{tag:30s} REMATCH DID NOT SWAP WHO MOVES FIRST")
+            problems += 1
+        for pg in (a, b):
+            pg.goto(f"{WEB}/#/play")
+            pg.click("button[role='radio']:has-text('Connect Four')")
+        a.click("button:has-text('Quick match')")
+        a.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Looking')", timeout=10000)
+        b.click("button:has-text('Quick match')")
+        for pg in (a, b):
+            pg.wait_for_selector(".c4", timeout=10000)
+            pg.wait_for_function("document.querySelector('p.sub').textContent.match(/move$/)", timeout=10000)
+        first = a if "Your move" in sub(a) else b
+        first.locator(".c4col").nth(3).click()
+        for pg in (a, b):
+            pg.wait_for_function("document.querySelectorAll('.c4 .disc').length === 1", timeout=10000)
+        a.wait_for_timeout(500)
+        a.screenshot(path=str(OUT / f"{tag}-online-c4.png"), full_page=True)
+        problems += check(a, f"{tag}-online-c4")
+    except Exception as exc:  # noqa: BLE001
+        for i, pg in enumerate(pages):
+            pg.screenshot(path=str(OUT / f"{tag}-online-fail-{i}.png"), full_page=True)
+        print(f"{tag:30s} ONLINE FLOW FAILED: {str(exc).splitlines()[0][:160]}")
+        problems += 1
+    for e in dict.fromkeys(errors):
+        print(f"{tag:8s} ERROR {e}")
+    for pg in pages:
+        pg.context.close()
+    return problems + len(set(errors))
+
+
 def main() -> int:
     token, problems = seed(), 0
     with sync_playwright() as p:
         browser = p.chromium.launch()
         for name, (w, h) in VIEWPORTS.items():
-            ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=2 if name == "phone" else 1, is_mobile=name == "phone", has_touch=name == "phone")
+            opts = {"viewport": {"width": w, "height": h}, "device_scale_factor": 2 if name == "phone" else 1, "is_mobile": name == "phone", "has_touch": name == "phone"}
+            ctx = browser.new_context(**opts)
             ctx.add_init_script(f"if (!localStorage.getItem('auth.token')) localStorage.setItem('auth.token', {json.dumps(token)}); localStorage.setItem('settings.v1', JSON.stringify({{presenter: true, motion: 'full'}}));")
             page, errors = ctx.new_page(), []
             page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
@@ -309,6 +384,7 @@ def main() -> int:
             problems += coach_flow(page, name)
             problems += agents_flow(page, name)
             problems += admin_flow(page, name)
+            problems += online_flow(browser, name, opts)
             for e in dict.fromkeys(errors):
                 print(f"{name:8s} ERROR {e}")
             problems += len(set(errors))

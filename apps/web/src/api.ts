@@ -284,3 +284,30 @@ export interface AdminHealth { status: Health; checked_at: string; ms: number; c
 export interface LlmTest { ok: boolean; provider?: string; model?: string; reply?: string; error?: string; ms: number }
 export const fetchAdminHealth = () => request<AdminHealth>("/admin/health");
 export const testLlm = () => request<LlmTest>("/admin/llm-test", { method: "POST" });
+
+// ---- Online play ----
+export type OnlineGame = "tictactoe" | "connect4";
+export interface Seat { seat: 0 | 1; name: string; guest: boolean; online: boolean; rematch: boolean }
+export interface Room {
+  code: string;
+  game: OnlineGame;
+  public: boolean;
+  status: "waiting" | "playing" | "over" | "cancelled";
+  you: 0 | 1 | null;
+  host: boolean;
+  players: [Seat | null, Seat | null];
+  moves: number[];
+  to_play: 0 | 1 | null;
+  winner: 0 | 1 | null;
+  reason: "line" | "full" | "resign" | null;
+  rematch_code: string | null;
+}
+export const createRoom = (game: OnlineGame) => request<Room>("/play/rooms", post({ game }));
+export const quickMatch = (game: OnlineGame) => request<Room>("/play/quick", post({ game }));
+export const fetchRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}`);
+export const joinRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}/join`, post({}));
+export const cancelRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}/cancel`, post({}));
+export const myRooms = () => request<Room[]>("/play/mine");
+/** The room's socket address: the API base with http(s) swapped for ws(s); same origin when no base is set. */
+export const roomSocketUrl = (code: string) =>
+  `${(BASE || window.location.origin).replace(/^http/, "ws")}/play/ws/${encodeURIComponent(code)}`;

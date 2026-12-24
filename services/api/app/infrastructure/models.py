@@ -88,3 +88,22 @@ class Event(Base):
     kind: Mapped[str] = mapped_column(String(40), index=True)
     at: Mapped[datetime] = mapped_column(default=_now, index=True)
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class Match(Base):
+    """A two-player online game. The server holds the moves; each move is checked by the referee before it is stored."""
+    __tablename__ = "matches"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    code: Mapped[str] = mapped_column(String(8), unique=True, index=True)  # the short code in the invite link
+    game: Mapped[str] = mapped_column(String(20))
+    public: Mapped[bool] = mapped_column(default=False)  # open to quick match
+    status: Mapped[str] = mapped_column(String(10), default="waiting", index=True)  # waiting | playing | over | cancelled
+    host_id: Mapped[str] = mapped_column(ForeignKey("players.id"), index=True)
+    seat0_id: Mapped[str | None] = mapped_column(ForeignKey("players.id"))  # moves first
+    seat1_id: Mapped[str | None] = mapped_column(ForeignKey("players.id"))
+    moves: Mapped[list[int]] = mapped_column(JSON, default=list)
+    winner: Mapped[int | None]  # seat; None with status "over" is a draw
+    reason: Mapped[str | None] = mapped_column(String(12))  # line | full | resign
+    rematch_code: Mapped[str | None] = mapped_column(String(8))
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)

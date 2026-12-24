@@ -13,6 +13,7 @@ import Inspector from "./pages/Inspector";
 import Profile from "./pages/Profile";
 import Agents from "./pages/Agents";
 import Admin from "./pages/Admin";
+import Online from "./pages/Online";
 import { useSettings } from "./settings";
 import SettingsPanel from "./components/SettingsPanel";
 import { Icon, type IconName } from "./components/Icon";
@@ -92,6 +93,7 @@ export default function App() {
           <a className="item" href="#/" aria-current={["/", "/tictactoe", "/connect4"].includes(route) ? "page" : undefined}>
             <Icon name="play" />Games
           </a>
+          <a className="item" href="#/play" aria-current={route.startsWith("/play") ? "page" : undefined}><Icon name="users" />Play online</a>
           <a className="item" href="#/history" aria-current={route === "/history" ? "page" : undefined}><Icon name="clock" />History</a>
           <a className="item" href="#/profile" aria-current={route === "/profile" ? "page" : undefined}><Icon name="user" />Profile</a>
           {settings.presenter && (
@@ -141,7 +143,7 @@ export default function App() {
           </button>
         </div>
       </aside>
-      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/lab" ? <Lab /> : route === "/ml" ? <MlLab /> : route === "/arena" ? <Arena /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : route === "/profile" ? <Profile /> : route === "/agents" ? <Agents /> : route === "/admin" ? <Admin /> : <Home />}</main>
+      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/lab" ? <Lab /> : route === "/ml" ? <MlLab /> : route === "/arena" ? <Arena /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : route === "/profile" ? <Profile /> : route === "/agents" ? <Agents /> : route === "/admin" ? <Admin /> : route === "/play" || route.startsWith("/play/") ? <Online code={route.split("/")[2] || null} /> : <Home />}</main>
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
