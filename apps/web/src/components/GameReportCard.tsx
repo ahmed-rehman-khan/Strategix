@@ -31,13 +31,14 @@ export function GameReportCard({ gameId, stored, index }: { gameId: string; stor
           )}
           <div className="ai-say">
             <p>{report.text}</p>
-            <p className="note flush">{report.source === "llm" ? `Written by ${report.model} from the facts below. Checked against the review: its numbers, moves and result must match, and it may say when something happened only by move number. The wording is the model's own.` : "Built directly from the facts below."}</p>
+            <p className="note flush">{report.source === "llm" ? `Written by ${report.model} from the facts below${report.attempts === 2 ? ", rewritten once after the fact check rejected its first draft" : ""}. Checked against the review: its numbers, moves and result must match, and it may say when something happened only by move number. The wording is the model's own.` : "Built directly from the facts below."}</p>
           </div>
           <button className="link coach-more" onClick={() => setOpen((o) => !o)} aria-expanded={open}>{open ? "Hide the facts" : "The facts it was given"}</button>
           {open && (
             <div className="reveal">
               <ul className="rules">{report.facts.map((f, i) => <li key={i}>{f}</li>)}</ul>
-              {report.problems.length > 0 && <p className="note">Why the AI text was rejected: {report.problems.join("; ")}.</p>}
+              {(report.rejected ?? []).map((p, i) => <p key={i} className="note">Draft {i + 1} rejected: {p.join("; ")}.</p>)}
+              {!report.rejected && report.problems.length > 0 && <p className="note">Why the AI text was rejected: {report.problems.join("; ")}.</p>}
             </div>
           )}
         </div>

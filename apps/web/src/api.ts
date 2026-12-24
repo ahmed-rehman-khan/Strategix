@@ -172,7 +172,7 @@ export const fetchEvalSpec = () => request<EvalSpec>("/ml/connect4/evaluation");
 
 export interface MoveReview { ply: number; by: "human" | "ai"; cell: number; best: number; label: "best" | "good" | "inaccuracy" | "mistake" | "blunder" | "forced"; loss: number; p_before: number; p_after: number }
 export interface ReviewSide { accuracy: number; counts: Record<string, number> }
-export interface GameReport { text: string; source: "llm" | "template"; provider: string | null; model: string | null; facts: string[]; problems: string[]; note: string; ms: number; cached?: boolean }
+export interface GameReport { text: string; source: "llm" | "template"; provider: string | null; model: string | null; facts: string[]; problems: string[]; note: string; ms: number; attempts?: number; rejected?: string[][]; cached?: boolean }
 export interface Review { game: "tictactoe" | "connect4"; depth: number | null; moves: MoveReview[]; summary: { human: ReviewSide; ai: ReviewSide }; critical: number[]; report?: GameReport }
 export const fetchReview = (id: string) => request<Review>(`/history/${id}/analysis`);
 export const writeReport = (id: string) => request<GameReport>(`/history/${id}/report`, { method: "POST" });

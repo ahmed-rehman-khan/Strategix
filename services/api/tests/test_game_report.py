@@ -49,7 +49,7 @@ def test_grounded_report_is_accepted() -> None:
     ("You lost. The bottom-left square at move 5 would have kept your chances much higher.", "no number behind it"),
 ])
 def test_ungrounded_reports_fall_back_to_the_template(text: str, problem: str) -> None:
-    r = write_report("tictactoe", blunder_game(), OPPONENT, scripted({"content": text}))
+    r = write_report("tictactoe", blunder_game(), OPPONENT, scripted({"content": text}, {"content": text}))  # the rewrite fails too
     assert r["source"] == "template" and any(problem in p for p in r["problems"])
     assert r["text"].startswith(f"You lost against {OPPONENT} after 6 moves, with 71.2% accuracy") and "move 5" in r["text"]
 
@@ -80,6 +80,35 @@ def test_ai_errors_are_kept_apart_from_the_players() -> None:
     line = next(f for f in facts if f.startswith("Move 2"))
     assert "the AI's mistake (not the player's)" in line and "rose from 50% to 80%" in line
     assert "The player made no inaccuracies, mistakes or blunders." in facts
+
+
+def test_time_words_next_to_a_move_number_pass() -> None:
+    facts, named = report_facts("tictactoe", blunder_game(), OPPONENT)
+    assert check_report("tictactoe", "You lost. Earlier, at move 5, the bottom-left square was the move to find.", facts, named, "loss") == []
+    assert check_report("tictactoe", "You lost after an early slip at move 5.", facts, named, "loss") == []
+    assert check_report("tictactoe", "You lost after an early slip, which cost the game.", facts, named, "loss")
+    assert check_report("tictactoe", "Your chance was 50% after move 5 and despite a few later mistakes.", facts, named, "loss")
+
+
+def test_a_rejected_draft_is_rewritten_once_with_the_reasons() -> None:
+    chat = scripted({"content": "You lost after an early slip."}, {"content": GOOD})
+    r = write_report("tictactoe", blunder_game(), OPPONENT, chat)
+    assert r["source"] == "llm" and r["text"] == GOOD and r["attempts"] == 2
+    assert "without a move number" in r["rejected"][0][0]
+    feedback = chat.sent[1][0][-1]["content"]
+    assert feedback.startswith("That report was rejected by the fact check") and "early" in feedback
+
+
+def test_provider_failure_on_the_rewrite_keeps_the_first_reasons() -> None:
+    sent = []
+
+    def flaky(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None) -> dict[str, Any]:
+        sent.append(1)
+        if len(sent) > 1:
+            raise ChatFailed("rate limited")
+        return {"content": "You won!", "provider": "fake", "model": "fake-1"}
+    r = write_report("tictactoe", blunder_game(), OPPONENT, flaky)
+    assert r["source"] == "template" and any("contradicted" in p for p in r["problems"]) and r["attempts"] == 1
 
 
 def test_numbers_match_by_value() -> None:

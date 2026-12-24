@@ -13,7 +13,7 @@ from app.domain.coach.llm_coach import THREAT_WORDS, Chat, ChatFailed, mentioned
 from app.domain.coach.tools import GameKind, place
 
 MAX_CHARS = 1100
-VERSION = 3  # raise when the facts or checks change, so reports stored under older rules are written again
+VERSION = 4  # raise when the facts or checks change, so reports stored under older rules are written again
 RESULT_WORDS = {"win": "won", "loss": "lost", "draw": "drew"}
 _CONTRADICTS = {
     "win": re.compile(r"\byou (?:lost|drew)\b|\b(?:a|the) (?:loss|draw)\b", re.I),
@@ -24,6 +24,11 @@ _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # When something happened may only be said by move number: "a few later mistakes" was an invented claim.
 _TIMING = re.compile(r"\b(early|earlier|opening|late|later|endgame|end ?game|middle ?game|mid-?game|beginning)\b", re.I)
 # Comparisons need the facts' numbers: "much higher" has none behind it.
+_MOVE_REF = re.compile(r"\bmoves?\s+\d+", re.I)
+# A time word is concrete only if a move number follows it in the same clause ("earlier, at move 19", "an early slip at
+# move 15"). A number before it does not count: "after move 33 ... despite a few later mistakes" was an invented claim.
+TIMING_REACH = 25
+MAX_ATTEMPTS = 2  # the first draft, plus one rewrite after the model is told why its draft was rejected
 _VAGUE = re.compile(r"\b(much|far|significantly|dramatically|greatly|considerably|a lot)\s+(higher|lower|better|worse|more|less|stronger|weaker)\b", re.I)
 
 SYSTEM = (
@@ -31,9 +36,9 @@ SYSTEM = (
     "game for the player: 3 to 5 sentences (at most 120 words), plain text, no lists, headings or markdown. You cannot "
     "see the board: use only the facts below, copy numbers exactly as written, and name moves exactly as written (for "
     "example 'column 4' or 'the top-left square'). Never describe threats, lines or pieces. Say how the game went, "
-    "name the turning point if there is one, and end with one concrete lesson taken from the facts. Say when something "
-    "happened only by its move number (never 'early', 'late' or 'later'), and compare chances only with the numbers "
-    "given. Do not mention errors other than those listed. Be honest and encouraging."
+    "name the turning point if there is one, and end with one concrete lesson taken from the facts. Point to every "
+    "moment as 'at move N', with the move numbers from the facts, instead of words for parts of the game. Compare "
+    "chances only with the numbers given. Do not mention errors other than those listed. Be honest and encouraging."
 )
 
 
@@ -126,8 +131,10 @@ def check_report(kind: GameKind, text: str, facts: list[str], named: set[int], r
         problems.append("used markdown")
     if THREAT_WORDS.search(text):
         problems.append("described threats or lines that the review does not mention")
-    if _TIMING.search(text):
-        problems.append(f"said when something happened without a move number ('{_TIMING.search(text).group(0)}')")  # type: ignore[union-attr]
+    for m in _TIMING.finditer(text):
+        if not _MOVE_REF.search(re.split(r"[.!?;]", text[m.end():m.end() + TIMING_REACH])[0]):
+            problems.append(f"said when something happened without a move number ('{m.group(0)}')")
+            break
     if _VAGUE.search(text):
         problems.append(f"made a comparison with no number behind it ('{_VAGUE.search(text).group(0)}')")  # type: ignore[union-attr]
     if _CONTRADICTS[result].search(text):
@@ -149,19 +156,31 @@ def write_report(kind: GameKind, analysis: dict[str, Any], opponent: str, chat: 
     facts, named = report_facts(kind, analysis, opponent)
     fallback = template_report(kind, analysis, opponent)
     provider = model = None
+    attempts, rejected = 0, []  # rejected: the problems of each draft that failed, in order
 
     def done(source: str, body: str, problems: list[str], note: str = "") -> dict[str, Any]:
         return {"version": VERSION, "text": body.strip(), "source": source, "provider": provider, "model": model, "facts": facts,
-                "problems": problems, "note": note, "ms": round((time.perf_counter() - t0) * 1000, 1)}
+                "problems": problems, "note": note, "attempts": attempts, "rejected": rejected,
+                "ms": round((time.perf_counter() - t0) * 1000, 1)}
 
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Facts from the engine's review:\n" + "\n".join(f"- {f}" for f in facts)}]
-    try:
-        reply = chat(messages, None)
-    except ChatFailed as exc:
-        return done("template", fallback, [], f"No AI report: {exc}" if str(exc) else "No AI report available.")
-    provider, model = reply.get("provider"), reply.get("model")
-    text = reply.get("content") or ""
-    problems = check_report(kind, text, facts, named, analysis["result"])
-    if problems:
-        return done("template", fallback, problems, "The AI report failed its checks, so the plain report is shown.")
-    return done("llm", text, [])
+    problems: list[str] = []
+    while attempts < MAX_ATTEMPTS:
+        try:
+            reply = chat(messages, None)
+        except ChatFailed as exc:
+            if attempts:  # the rewrite could not be fetched: the first draft's problems stand
+                break
+            return done("template", fallback, [], f"No AI report: {exc}" if str(exc) else "No AI report available.")
+        attempts += 1
+        provider, model = reply.get("provider"), reply.get("model")
+        text = reply.get("content") or ""
+        problems = check_report(kind, text, facts, named, analysis["result"])
+        if not problems:
+            return done("llm", text, [])
+        rejected.append(problems)
+        # The checker acts as a critic: the model sees exactly what failed and rewrites once.
+        messages += [{"role": "assistant", "content": text},
+                     {"role": "user", "content": "That report was rejected by the fact check: " + "; ".join(problems)
+                      + ". Rewrite it, fixing only these points and keeping to the same rules."}]
+    return done("template", fallback, problems, "The AI report failed its checks, so the plain report is shown.")
