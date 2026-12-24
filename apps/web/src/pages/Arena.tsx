@@ -5,6 +5,7 @@ import {
 } from "../api";
 import { analyse, binomialP, effort, type GameRec } from "../arenaStats";
 import { GameViewer } from "../components/GameViewer";
+import { LlmExperiment } from "../components/LlmExperiment";
 import { Seg } from "../components/Seg";
 
 const GAME_NAME: Record<ArenaGame, string> = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four" };
@@ -468,6 +469,7 @@ export default function Arena() {
         )}
         {failed && <p className="err">Could not load the players. Check your connection and try again.</p>}
         {agents.length > 0 && (mode === "match" ? <Match key={key} {...props} /> : <Tournament key={key} {...props} />)}
+        <LlmExperiment game={game} />
         <SavedRuns refresh={refresh} onOpen={(run) => { setGame(run.game); setMode(run.kind); setPreset(undefined); setLoaded(run); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
       </div>
     </>

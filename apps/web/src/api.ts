@@ -178,6 +178,9 @@ export const fetchReview = (id: string) => request<Review>(`/history/${id}/analy
 export const writeReport = (id: string) => request<GameReport>(`/history/${id}/report`, { method: "POST" });
 
 export type ArenaGame = "tictactoe" | "connect4";
+export interface LlmRow { game: ArenaGame; condition?: "board" | "board+legal"; player?: string; opponent: string; games: number; wins: number; draws: number; losses: number; accuracy: number | null; mistake: number; blunder: number; moves?: number; first_try_illegal_rate: number; illegal_replies?: number; forfeits?: number; avg_ms?: number }
+export interface LlmExperiment { created_at: string | null; rows?: LlmRow[]; baseline?: LlmRow[]; examples?: { game: ArenaGame; board: string; condition: string; reply: string; why: string }[]; stopped_early?: string; models?: { provider: string; model: string }[]; calls?: number; minutes?: number; max_tries?: number }
+export const fetchLlmExperiment = () => request<LlmExperiment>("/arena/experiments/llm-player");
 export interface ArenaAgent { id: string; label: string; family: string; note: string; slow: boolean }
 export interface ArenaSide { label: string; moves: number; avg_ms: number; avg_nodes: number; total_ms: number; total_nodes: number; ms: number[]; nodes: number[] }
 export interface ArenaPlay { played: number; results: { index: number; a_first: boolean; score: number; plies: number; moves: number[]; opening: number }[]; a: ArenaSide; b: ArenaSide }

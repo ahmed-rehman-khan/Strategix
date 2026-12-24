@@ -173,7 +173,8 @@ def check_report(kind: GameKind, text: str, facts: list[str], named: set[int], r
     for sentence in re.split(r"(?<=[.!?])\s+", text):  # "turning point" or "decisive" only for the facts' turning point
         word = _TURNING.search(sentence)
         if word and (turning is None or not re.search(rf"\bmove {turning + 1}\b", sentence)):
-            problems.append(f"called a move '{word.group(0)}' that is not the turning point in the facts")
+            where = f"; the turning point in the facts is move {turning + 1}" if turning is not None else "; the facts name no turning point"
+            problems.append(f"called a move '{word.group(0)}' that is not the turning point in the facts{where}")
             break
     if _CONTRADICTS[result].search(text):
         problems.append("contradicted the result")

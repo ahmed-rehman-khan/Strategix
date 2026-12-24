@@ -70,3 +70,12 @@ class Move(Base):
     nodes: Mapped[int] = mapped_column(default=0)
     time_ms: Mapped[float] = mapped_column(default=0.0)
     scores: Mapped[dict[str, float] | None] = mapped_column(JSON)
+
+
+class Experiment(Base):
+    """The result of an offline experiment run on the server, such as a language model playing the engines."""
+    __tablename__ = "experiments"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    created_at: Mapped[datetime] = mapped_column(default=_now, index=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)

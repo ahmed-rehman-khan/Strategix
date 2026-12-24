@@ -12,7 +12,7 @@ from app.domain.arena.agents import roster
 from app.domain.arena.match import play_games
 from app.domain.arena.rating import ratings
 from app.infrastructure.db import get_db
-from app.infrastructure.models import ArenaRun, Player
+from app.infrastructure.models import ArenaRun, Experiment, Player
 
 router = APIRouter(prefix="/arena", tags=["arena"])
 GameId = Literal["tictactoe", "connect4"]
@@ -84,6 +84,13 @@ def save_run(body: RunIn, player: Player = Depends(current_player), db: Session 
     db.add(run)
     db.commit()
     return run
+
+
+@router.get("/experiments/llm-player")
+def llm_player_experiment(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The latest run of the "language model as a player" experiment (run offline on the server), or none yet."""
+    row = db.scalars(select(Experiment).where(Experiment.kind == "llm-player").order_by(Experiment.id.desc()).limit(1)).first()
+    return {"created_at": row.created_at.isoformat(), **row.data} if row else {"created_at": None}
 
 
 @router.get("/runs", response_model=list[RunOut])
