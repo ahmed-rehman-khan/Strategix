@@ -274,7 +274,7 @@ interface Outcome { total: number; llm: number; rewritten: number; template: num
 export interface HealthCheck {
   name: string; status: Health; summary: string;
   counts?: Record<string, number>;
-  providers?: { name: string; model: string; configured: boolean; status: Health; why: string }[];
+  providers?: { name: string; model: string; configured: boolean; status: Health | "off"; why: string }[];
   agents?: { game: string; agent: string; status: Health; legal?: boolean; ms?: number; error?: string }[];
   rule_coach?: { game: string; status: Health; legal?: boolean; ms?: number; error?: string }[];
   last_24h?: { coach: Outcome; report: Outcome };

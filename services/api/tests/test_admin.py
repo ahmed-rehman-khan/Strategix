@@ -42,7 +42,7 @@ def test_health_checks_every_part(monkeypatch: pytest.MonkeyPatch) -> None:
     assert by["Database"]["status"] == "ok" and by["Engines"]["status"] in ("ok", "warn")
     assert all(a["legal"] for a in by["Engines"]["agents"]) and all(r["legal"] for r in by["Coaches"]["rule_coach"])
     assert by["ML models"]["status"] == "ok" and all(m["runs_recorded"] >= 1 for m in by["ML models"]["models"])
-    assert "key" not in str(by["Language models"]).lower().replace("no key set", "")  # never leaks a key
+    assert "key" not in str(by["Language models"]).lower().replace("no key set (optional fallback)", "")  # never leaks a key
 
 
 def test_a_provider_whose_last_call_failed_is_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -51,7 +51,7 @@ def test_a_provider_whose_last_call_failed_is_flagged(monkeypatch: pytest.Monkey
          "error_at": "2026-12-24T02:00:00+00:00", "error": "HTTP 500"},
         {"name": "openrouter", "model": "m2", "configured": False, "resting_s": 0}]})
     c = health_app._language_models()
-    assert c["status"] == "warn" and c["providers"][0]["why"] == "last call failed (HTTP 500)" and c["providers"][1]["why"] == "no key set"
+    assert c["status"] == "warn" and c["providers"][0]["why"] == "last call failed (HTTP 500)" and c["providers"][1]["why"] == "no key set (optional fallback)" and c["providers"][1]["status"] == "off"
 
 
 def test_coach_outcomes_are_recorded_and_summarised(monkeypatch: pytest.MonkeyPatch) -> None:

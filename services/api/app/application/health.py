@@ -57,9 +57,9 @@ def _language_models() -> dict[str, Any]:
     h = llm.health()
     rows = []
     for p in h["providers"]:
+        state: str
         if not p["configured"]:
-            state: Status = "warn"
-            why = "no key set"
+            state, why = "off", "no key set (optional fallback)"
         elif p["resting_s"]:
             state, why = "warn", f"resting {p['resting_s']} s after a rate limit"
         elif p.get("error_at") and p.get("error_at", "") > p.get("ok_at", ""):

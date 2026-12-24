@@ -385,10 +385,11 @@ select.input { appearance: auto; }
 .report-go { margin-top: .8rem; min-height: 44px; }
 .board-text { margin: 0 0 .5rem; font-family: var(--mono, ui-monospace, monospace); font-size: .95rem; line-height: 1.35; letter-spacing: .1em; overflow-x: auto; }
 .ai-say.flush { margin: 0; }
-.chip.status-ok, .chip.status-warn, .chip.status-down { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.chip.status-ok, .chip.status-warn, .chip.status-down, .chip.status-off { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
 .chip.status-ok { color: var(--good); } .chip.status-ok .dot { background: var(--good); }
 .chip.status-warn { color: var(--warn); } .chip.status-warn .dot { background: var(--warn); }
 .chip.status-down { color: var(--bad); } .chip.status-down .dot { background: var(--bad); }
+.chip.status-off { color: var(--muted); } .chip.status-off .dot { background: var(--muted); }
 .health-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .llm-test { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin-top: .9rem; }
 .llm-test .btn { min-height: 44px; }

@@ -2,11 +2,11 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { fetchAdminHealth, testLlm, type AdminHealth, type HealthCheck, type LlmTest } from "../api";
 import { usePlayer } from "../session";
 
-const WORD = { ok: "Up", warn: "Needs attention", down: "Down" };
+const WORD = { ok: "Up", warn: "Needs attention", down: "Down", off: "Not set" };
 const GAME = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four" } as Record<string, string>;
 const when = (iso?: string | null) => (!iso ? "–" : iso.length === 10 ? new Date(`${iso}T00:00:00`).toLocaleDateString() : new Date(iso).toLocaleString());
 
-function Pill({ s }: { s: "ok" | "warn" | "down" }) {
+function Pill({ s }: { s: "ok" | "warn" | "down" | "off" }) {
   return <span className={`chip status-${s}`}><i className="dot" aria-hidden="true" />{WORD[s]}</span>;
 }
 
@@ -99,7 +99,7 @@ export default function Admin() {
                 <Details c={c} />
                 {c.name === "Language models" && (
                   <div className="llm-test">
-                    <button className="btn" onClick={() => { setTest("running"); testLlm().then(setTest).catch(() => setTest({ ok: false, error: "The request failed.", ms: 0 })); }} disabled={test === "running"}>
+                    <button className="btn" onClick={() => { setTest("running"); testLlm().then((r) => { setTest(r); load(); }).catch(() => setTest({ ok: false, error: "The request failed.", ms: 0 })); }} disabled={test === "running"}>
                       {test === "running" ? "Testing…" : "Test now (uses 1 call)"}
                     </button>
                     {test && test !== "running" && (
