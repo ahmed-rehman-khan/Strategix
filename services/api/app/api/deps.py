@@ -1,3 +1,5 @@
+import os
+
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
@@ -11,6 +13,18 @@ def current_player(authorization: str | None = Header(default=None), db: Session
     player = db.get(Player, player_id) if player_id else None
     if player is None:
         raise HTTPException(401, "Missing or invalid token.")
+    return player
+
+
+def is_admin(player: Player) -> bool:
+    """Admins are the registered accounts whose email is listed in ADMIN_EMAILS (comma-separated). Guests never are."""
+    admins = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+    return bool(player.email) and player.email.lower() in admins  # type: ignore[union-attr]
+
+
+def admin_player(player: Player = Depends(current_player)) -> Player:
+    if not is_admin(player):
+        raise HTTPException(403, "Admins only.")
     return player
 
 

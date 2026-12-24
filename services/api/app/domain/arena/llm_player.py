@@ -113,7 +113,7 @@ class LLMPlayer:
                 entry.illegal.append(why)
                 if len(self.examples) < 6:
                     self.examples.append({"game": self.kind, "board": board_text(self.kind, moves), "condition": self.condition,
-                                          "reply": text[-300:], "why": why})
+                                          "reply": text[-300:], "cut": len(text) > 300, "why": why})
                 messages = [*messages, {"role": "assistant", "content": text},
                             {"role": "user", "content": f"That move was rejected: {why}. Choose again."}]
             entry.forfeited = True

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-export interface Player { id: string; display_name: string; email: string | null; is_guest: boolean }
+export interface Player { id: string; display_name: string; email: string | null; is_guest: boolean; is_admin?: boolean }
 
 const KEY = "auth.token";
 let token: string | null = null;

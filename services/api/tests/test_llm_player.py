@@ -76,7 +76,7 @@ def test_the_run_cap_stops_cleanly_and_keeps_finished_games() -> None:
     assert data["rows"] and all(r["game"] == "tictactoe" for r in data["rows"])
     assert {b["opponent"] for b in data["baseline"]} == {"Random", "Search AI · Hard"}
     assert all(b["first_try_illegal_rate"] == 0.0 for b in data["baseline"])
-    assert all(e["game"] == "tictactoe" for e in data["examples"]) and len(data["examples"]) <= 4
+    assert all(e["game"] == "tictactoe" for e in data["examples"]) and len(data["examples"]) <= 4 and all(not e["cut"] for e in data["examples"])
 
 
 def test_out_of_calls_is_raised_at_the_cap() -> None:

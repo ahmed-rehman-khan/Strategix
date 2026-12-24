@@ -24,7 +24,7 @@ KIND = "llm-player"
 OPPONENTS: dict[GameKind, list[str]] = {"tictactoe": ["random", "search-hard"], "connect4": ["random", "search-easy"]}
 BASELINE: dict[GameKind, str] = {"tictactoe": "search-medium", "connect4": "search-medium"}
 CONDITIONS = ("board", "board+legal")
-EXAMPLES_PER_GAME = 4  # rejected replies kept to show, per game kind
+EXAMPLES_PER_CONDITION = 2  # rejected replies kept to show, per game kind and condition
 
 
 class OutOfCalls(Exception):
@@ -96,8 +96,8 @@ def run(chat: Chat, sizes: dict[GameKind, int], seed: int = 7, log: Any = print)
                     log(f"{kind} {condition} vs {label}: game {g + 1} {result}")
                 if games:
                     rows.append({"game": kind, "condition": condition, "opponent": label, **score(kind, games), **summarise(player.log)})
-                have = sum(e["game"] == kind for e in examples)
-                examples += player.examples[: max(0, EXAMPLES_PER_GAME - have)]
+                have = sum(e["game"] == kind and e["condition"] == condition for e in examples)
+                examples += player.examples[: max(0, EXAMPLES_PER_CONDITION - have)]
     baseline = []
     for kind, n in sizes.items():
         for opp_id in OPPONENTS[kind]:

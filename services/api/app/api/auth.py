@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import current_player
+from app.api.deps import current_player, is_admin
 from app.infrastructure.db import get_db
 from app.infrastructure.models import Player
 from app.infrastructure.security import create_token, hash_password, verify_password
@@ -20,6 +20,7 @@ class PlayerOut(BaseModel):
     display_name: str
     email: str | None
     is_guest: bool
+    is_admin: bool = False
 
 
 class AuthOut(BaseModel):
@@ -39,7 +40,7 @@ class LoginIn(BaseModel):
 
 
 def _out(p: Player) -> PlayerOut:
-    return PlayerOut(id=p.id, display_name=p.display_name, email=p.email, is_guest=p.email is None)
+    return PlayerOut(id=p.id, display_name=p.display_name, email=p.email, is_guest=p.email is None, is_admin=is_admin(p))
 
 
 def _auth(p: Player) -> AuthOut:

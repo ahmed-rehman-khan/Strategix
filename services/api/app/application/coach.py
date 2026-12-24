@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.application.analysis import ensure_analysis
+from app.application.events import record
 from app.domain.coach.game_report import VERSION, write_report
 from app.domain.coach.llm_coach import explain
 from app.domain.coach.tools import GameKind
@@ -56,6 +57,8 @@ def coach_explanation(kind: GameKind, moves: list[int], human_first: bool, clien
         result = explain(kind, moves, human_first, _chat)
     if result["source"] == "template":
         log.warning("coach fallback: %s %s", result["note"], "; ".join(result["problems"]))
+    record("coach", {"game": kind, "source": result["source"], "provider": result["provider"], "ms": result["ms"],
+                     "problems": result["problems"], "note": result["note"]})
     if result["source"] == "llm":
         with _lock:
             _cache[key] = result
@@ -79,6 +82,8 @@ def game_report(db: Session, g: Game, client: str) -> dict[str, Any]:
     else:
         chat = _chat
     result = write_report(kind, analysis, g.label, chat)
+    record("report", {"game": kind, "source": result["source"], "provider": result["provider"], "ms": result["ms"],
+                      "attempts": result["attempts"], "rejected": result["rejected"], "note": result["note"]})
     if result["source"] == "template":
         log.warning("report fallback: %s %s", result["note"], "; ".join(result["problems"]))
     else:

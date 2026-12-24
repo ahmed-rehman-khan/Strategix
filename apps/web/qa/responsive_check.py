@@ -8,6 +8,7 @@ with one finished game of each kind, so History, Replay, Analysis and the Inspec
 """
 import json
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -193,6 +194,48 @@ def coach_flow(page, tag: str) -> int:
     return bad
 
 
+ADMIN_EMAIL = "qa-admin@example.com"  # the QA runner starts the API with ADMIN_EMAILS set to this
+
+
+def admin_token() -> str:
+    """Register the QA admin account once (or sign in to it) through the API and return its token."""
+    def call(path: str, body: dict, token: str = "") -> dict:
+        req = urllib.request.Request(f"{API}{path}", data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
+        try:
+            with urllib.request.urlopen(req) as res:
+                return json.loads(res.read())
+        except urllib.error.HTTPError:
+            return {}
+    login = call("/auth/login", {"identifier": ADMIN_EMAIL, "password": "qa-admin-pass"})
+    if login.get("token"):
+        return login["token"]
+    guest = call("/auth/guest", {})["token"]
+    return call("/auth/register", {"username": "qa_admin", "email": ADMIN_EMAIL, "password": "qa-admin-pass"}, guest)["token"]
+
+
+def admin_flow(page, tag: str) -> int:
+    """Sign in as the QA admin, open System health, run the checks and the (failing, keyless) model test."""
+    page.goto(f"{WEB}/#/")
+    page.wait_for_function("!document.querySelector('.who b')?.textContent.includes('Starting')", timeout=15000)  # let the guest session finish first
+    page.evaluate(f"localStorage.setItem('auth.token', {json.dumps(admin_token())})")
+    page.goto(f"{WEB}/#/admin")
+    page.reload()
+    try:
+        page.wait_for_selector(".health-top", timeout=30000)
+    except Exception:
+        page.screenshot(path=str(OUT / f"{tag}-admin-fail.png"), full_page=True)
+        print(f"{tag:30s} ADMIN PAGE DID NOT LOAD")
+        return 1
+    page.click("button:has-text('Test now')")
+    page.wait_for_selector(".llm-test .err", timeout=15000)  # no key locally: it must say so, not crash
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(OUT / f"{tag}-admin.png"), full_page=True)
+    bad = check(page, f"{tag}-admin")
+    page.evaluate("localStorage.removeItem('auth.token')")  # back to a guest for any later flow
+    return bad
+
+
 def agents_flow(page, tag: str) -> int:
     """Open the Agents page, run the trace on a Tic-Tac-Toe and a Connect Four position."""
     bad = 0
@@ -223,7 +266,7 @@ def main() -> int:
         browser = p.chromium.launch()
         for name, (w, h) in VIEWPORTS.items():
             ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=2 if name == "phone" else 1, is_mobile=name == "phone", has_touch=name == "phone")
-            ctx.add_init_script(f"localStorage.setItem('auth.token', {json.dumps(token)}); localStorage.setItem('settings.v1', JSON.stringify({{presenter: true, motion: 'full'}}));")
+            ctx.add_init_script(f"if (!localStorage.getItem('auth.token')) localStorage.setItem('auth.token', {json.dumps(token)}); localStorage.setItem('settings.v1', JSON.stringify({{presenter: true, motion: 'full'}}));")
             page, errors = ctx.new_page(), []
             page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
             page.on("console", lambda m: errors.append(f"console: {m.text[:120]}") if m.type == "error" and "ERR_NAME_NOT_RESOLVED" not in m.text else None)
@@ -265,6 +308,7 @@ def main() -> int:
             problems += profile_flow(page, name)
             problems += coach_flow(page, name)
             problems += agents_flow(page, name)
+            problems += admin_flow(page, name)
             for e in dict.fromkeys(errors):
                 print(f"{name:8s} ERROR {e}")
             problems += len(set(errors))

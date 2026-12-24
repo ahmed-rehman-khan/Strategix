@@ -57,7 +57,7 @@ export function LlmExperiment({ game }: { game: ArenaGame }) {
                     <div key={i} className="ai-say flush">
                       <pre className="board-text">{e.board.split("\n(")[0]}</pre>
                       <p className="note flush">{CONDITION[e.condition as keyof typeof CONDITION]} · rejected: {e.why}</p>
-                      <p className="note flush">…{e.reply.trim().slice(-160)}</p>
+                      <p className="note flush">{e.cut || e.reply.trim().length > 160 ? "…" : ""}{e.reply.trim().slice(-160)}</p>
                     </div>
                   ))}
                 </div>

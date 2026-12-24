@@ -26,6 +26,8 @@ from sklearn.preprocessing import OneHotEncoder
 from sklearn.linear_model import LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
 
+from app.training.history import record
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data" / "connect-4.data.gz"
 PARTS = ROOT / "app" / "models" / "parts"
@@ -185,6 +187,7 @@ def stage_assemble(X, y) -> None:
         "best_depth": tree["best_depth"], "importance": tree["importance"], "pca": pca,
     }
     REPORT.write_text(json.dumps(report, separators=(",", ":")))
+    record("connect4-ml")
     print("report written", REPORT.stat().st_size // 1024, "KB")
 
 

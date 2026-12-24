@@ -21,6 +21,7 @@ import numpy as np
 from app.domain.agents.connect4_eval import FEATURE_NAMES, MODEL_PATH, HybridEval, LearnedEval, features
 from app.domain.agents.connect4_search import C4Agent, evaluate
 from app.domain.games.connect4 import ConnectFour
+from app.training.history import record
 
 DATA = Path(__file__).resolve().parents[2] / "data" / "connect4_selfplay.npz"
 SEED = 7
@@ -152,6 +153,7 @@ def fit(uci_weight: float) -> None:
         "findings": FINDINGS,
     }
     MODEL_PATH.write_text(json.dumps(spec, separators=(",", ":")))
+    record("connect4-eval")
 
 
 def head_to_head(evaluator, depth: int, games: int, rng: random.Random) -> dict:

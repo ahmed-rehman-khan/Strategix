@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 from app.domain.coach.llm_coach import ChatFailed
@@ -49,6 +49,7 @@ class LLMUnavailable(ChatFailed):
 _lock = threading.Lock()
 _resting: dict[str, float] = {}  # provider name -> time it may be tried again
 _used: dict[str, int] = {}  # ISO date -> requests sent that day
+_last: dict[str, dict[str, Any]] = {}  # provider name -> last success and last error, for the admin health page
 
 
 def daily_limit() -> int:
@@ -70,6 +71,22 @@ def status() -> dict[str, Any]:
         "providers": [{"name": p.name, "model": p.model, "resting": _resting.get(p.name, 0) > now} for p in configured()],
         "used_today": _used.get(today, 0), "daily_limit": daily_limit(),
     }
+
+
+def health() -> dict[str, Any]:
+    """Admin view: every provider, configured or not, with its last success and last error. Never returns keys."""
+    today = date.today().isoformat()
+    now = time.monotonic()
+    return {
+        "providers": [{"name": p.name, "model": p.model, "configured": bool(p.key),
+                       "resting_s": max(0, round(_resting.get(p.name, 0) - now)), **_last.get(p.name, {})} for p in PROVIDERS],
+        "used_today": _used.get(today, 0), "daily_limit": daily_limit(),
+    }
+
+
+def _note(name: str, **fields: Any) -> None:
+    with _lock:
+        _last.setdefault(name, {}).update(fields)
 
 
 def _take_budget() -> bool:
@@ -106,14 +123,20 @@ def chat(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = No
             body["tools"] = tools
         if "gpt-oss" in p.model:
             body["reasoning_effort"] = "low"  # gpt-oss thinks before answering; thinking counts towards max_tokens
+        t0 = time.perf_counter()
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         try:
             data = _send(p, body)
-            return {**data["choices"][0]["message"], "provider": p.name, "model": p.model}
+            message = {**data["choices"][0]["message"], "provider": p.name, "model": p.model}
+            _note(p.name, ok_at=stamp, ok_ms=round((time.perf_counter() - t0) * 1000))
+            return message
         except urllib.error.HTTPError as exc:
+            _note(p.name, error_at=stamp, error=f"HTTP {exc.code}")
             if exc.code == 429:
                 wait = exc.headers.get("retry-after") if exc.headers else None
                 _resting[p.name] = time.monotonic() + (float(wait) if wait and wait.replace(".", "", 1).isdigit() else 60.0)
             errors.append(f"{p.name}: HTTP {exc.code}")
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError) as exc:
+            _note(p.name, error_at=stamp, error=type(exc).__name__)
             errors.append(f"{p.name}: {type(exc).__name__}")
     raise LLMUnavailable("; ".join(errors) or "No language model is configured.")

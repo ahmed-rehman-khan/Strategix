@@ -1,0 +1,108 @@
+[
+ {
+  "model": "tictactoe-qlearning",
+  "recorded_at": "2026-11-29T19:01:30+05:00",
+  "source": "git cfbec2c",
+  "trained_at": "2026-11-29T19:01:30+05:00",
+  "episodes": 100000,
+  "states_learned": 4279,
+  "win_vs_random": 0.868,
+  "loss_vs_perfect": 0.0,
+  "versions": [
+   {
+    "version": "v1",
+    "episodes": 300,
+    "states_learned": 287,
+    "win_vs_random": 0.463,
+    "loss_vs_perfect": 0.833
+   },
+   {
+    "version": "v2",
+    "episodes": 5000,
+    "states_learned": 3181,
+    "win_vs_random": 0.63,
+    "loss_vs_perfect": 0.8
+   },
+   {
+    "version": "v3",
+    "episodes": 100000,
+    "states_learned": 4279,
+    "win_vs_random": 0.868,
+    "loss_vs_perfect": 0.0
+   }
+  ]
+ },
+ {
+  "model": "tictactoe-qlearning",
+  "recorded_at": "2026-11-29T23:57:55+05:00",
+  "source": "git 2270a86",
+  "trained_at": "2026-11-29T23:57:55+05:00",
+  "episodes": 100000,
+  "states_learned": 4279,
+  "win_vs_random": 0.875,
+  "loss_vs_perfect": 0.0,
+  "versions": [
+   {
+    "version": "v1",
+    "episodes": 300,
+    "states_learned": 287,
+    "win_vs_random": 0.463,
+    "loss_vs_perfect": 0.833
+   },
+   {
+    "version": "v2",
+    "episodes": 5000,
+    "states_learned": 3174,
+    "win_vs_random": 0.647,
+    "loss_vs_perfect": 0.817
+   },
+   {
+    "version": "v3",
+    "episodes": 100000,
+    "states_learned": 4279,
+    "win_vs_random": 0.875,
+    "loss_vs_perfect": 0.0
+   }
+  ]
+ },
+ {
+  "model": "connect4-ml",
+  "recorded_at": "2026-12-05T19:17:17+05:00",
+  "source": "git 2121345",
+  "trained_at": "2026-12-04T19:18:09+00:00",
+  "rows": 67557,
+  "models_compared": 8,
+  "best_model": "K-Nearest Neighbours (k=15)",
+  "best_test_accuracy": 0.8135,
+  "majority_baseline": 0.6583
+ },
+ {
+  "model": "connect4-eval",
+  "recorded_at": "2026-12-05T19:17:17+05:00",
+  "source": "git 2121345",
+  "trained_at": "2026-12-05T06:58:12+00:00",
+  "version": 3,
+  "positions": 165690,
+  "test_sign_accuracy": 0.8373,
+  "test_r2": 0.3687,
+  "hand_written_accuracy": 0.7054
+ },
+ {
+  "model": "player-models",
+  "recorded_at": "2026-12-18T08:04:39+05:00",
+  "source": "git 0c409eb",
+  "trained_at": "2026-12-17",
+  "connect4": {
+   "players": 102,
+   "games": 816,
+   "clusters": 2,
+   "anomaly_auc": 0.633
+  },
+  "tictactoe": {
+   "players": 170,
+   "games": 2550,
+   "clusters": 2,
+   "anomaly_auc": 0.6727
+  }
+ }
+]

@@ -33,6 +33,7 @@ from app.domain.modelling.features import (
 )
 from app.domain.modelling.personas import BY_ID, PERSONAS, PersonaPlayer, play_game
 from app.domain.modelling.unsupervised import PCA, IsolationForest, Scaler, adjusted_rand, kmeans, silhouette
+from app.training.history import record
 
 OUT = Path(__file__).resolve().parents[1] / "models" / "player_models.json"
 CACHE = Path(__file__).resolve().parents[2] / ".cache"  # services/api/.cache (git-ignored)
@@ -229,6 +230,8 @@ def main() -> None:
     data = json.loads(a.out.read_text()) if a.out.exists() else {}
     data[a.game] = result
     a.out.write_text(json.dumps(data, separators=(",", ":")))
+    if a.out.resolve() == OUT.resolve():  # a trial run to a scratch path is not a new version
+        record("player-models")
     c, an, h = result["clusters"], result["anomaly"], result["hmm"]
     print(f"k={c['k']} ARI(styles)={c['ari_styles']} AUC={an['auc']} HMM streaky acc={h['streaky_state_accuracy']}")
     print({pid: [o["accuracy"] for o in r["orders"]] + [r["chance"]] for pid, r in result["markov"].items()})

@@ -79,3 +79,12 @@ class Experiment(Base):
     kind: Mapped[str] = mapped_column(String(40), index=True)
     created_at: Mapped[datetime] = mapped_column(default=_now, index=True)
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class Event(Base):
+    """Something the AI did that the admin health page summarises: a coach answer, a report, a model call."""
+    __tablename__ = "events"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    at: Mapped[datetime] = mapped_column(default=_now, index=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)

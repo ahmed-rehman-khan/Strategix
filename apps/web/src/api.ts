@@ -179,7 +179,7 @@ export const writeReport = (id: string) => request<GameReport>(`/history/${id}/r
 
 export type ArenaGame = "tictactoe" | "connect4";
 export interface LlmRow { game: ArenaGame; condition?: "board" | "board+legal"; player?: string; opponent: string; games: number; wins: number; draws: number; losses: number; accuracy: number | null; mistake: number; blunder: number; moves?: number; first_try_illegal_rate: number; illegal_replies?: number; forfeits?: number; avg_ms?: number }
-export interface LlmExperiment { created_at: string | null; rows?: LlmRow[]; baseline?: LlmRow[]; examples?: { game: ArenaGame; board: string; condition: string; reply: string; why: string }[]; stopped_early?: string; models?: { provider: string; model: string }[]; calls?: number; minutes?: number; max_tries?: number }
+export interface LlmExperiment { created_at: string | null; rows?: LlmRow[]; baseline?: LlmRow[]; examples?: { game: ArenaGame; board: string; condition: string; reply: string; cut?: boolean; why: string }[]; stopped_early?: string; models?: { provider: string; model: string }[]; calls?: number; minutes?: number; max_tries?: number }
 export const fetchLlmExperiment = () => request<LlmExperiment>("/arena/experiments/llm-player");
 export interface ArenaAgent { id: string; label: string; family: string; note: string; slow: boolean }
 export interface ArenaSide { label: string; moves: number; avg_ms: number; avg_nodes: number; total_ms: number; total_nodes: number; ms: number[]; nodes: number[] }
@@ -268,3 +268,19 @@ export interface CoachStatus { enabled: boolean; providers: { name: string; mode
 export const explainCoach = (game: GameKind, moves: number[], humanFirst: boolean) => request<CoachExplanation>("/coach/explain", post({ game, moves, human_first: humanFirst }));
 let statusPromise: Promise<CoachStatus> | null = null;
 export const coachStatus = () => (statusPromise ??= request<CoachStatus>("/coach/status").catch((e) => { statusPromise = null; throw e; }));
+
+type Health = "ok" | "warn" | "down";
+interface Outcome { total: number; llm: number; rewritten: number; template: number; avg_ms: number; reasons: [string, number][] }
+export interface HealthCheck {
+  name: string; status: Health; summary: string;
+  counts?: Record<string, number>;
+  providers?: { name: string; model: string; configured: boolean; status: Health; why: string }[];
+  agents?: { game: string; agent: string; status: Health; legal?: boolean; ms?: number; error?: string }[];
+  rule_coach?: { game: string; status: Health; legal?: boolean; ms?: number; error?: string }[];
+  last_24h?: { coach: Outcome; report: Outcome };
+  models?: { model: string; label: string; status: Health; trained_at?: string | null; runs_recorded?: number; kb?: number; error?: string }[];
+}
+export interface AdminHealth { status: Health; checked_at: string; ms: number; checks: HealthCheck[] }
+export interface LlmTest { ok: boolean; provider?: string; model?: string; reply?: string; error?: string; ms: number }
+export const fetchAdminHealth = () => request<AdminHealth>("/admin/health");
+export const testLlm = () => request<LlmTest>("/admin/llm-test", { method: "POST" });

@@ -7,12 +7,14 @@ import argparse
 import json
 import random
 import time
+from datetime import datetime, timezone
 
 from app.domain.agent import Agent, SearchBudget
 from app.domain.agents.minimax import MinimaxAgent
 from app.domain.agents.qlearning import MODEL_PATH, QAgent, Table, encode
 from app.domain.game import Game
 from app.domain.games.tictactoe import TicTacToe, TTTState, winner
+from app.training.history import record
 
 
 class RandomAgent(Agent[TTTState, int]):
@@ -103,7 +105,9 @@ def main() -> None:
         if m in version_eps:
             name = f"v{version_eps.index(m) + 1}"
             versions[name] = {"episodes": m, **metrics, "q": {k: [round(x, 3) for x in v] for k, v in table.items() if any(v)}}
-    MODEL_PATH.write_text(json.dumps({"versions": versions, "curve": curve}, separators=(",", ":")))
+    created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    MODEL_PATH.write_text(json.dumps({"created": created, "versions": versions, "curve": curve}, separators=(",", ":")))
+    record("tictactoe-qlearning")
 
 
 if __name__ == "__main__":
