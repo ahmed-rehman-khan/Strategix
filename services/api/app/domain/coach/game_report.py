@@ -13,7 +13,9 @@ from app.domain.coach.llm_coach import THREAT_WORDS, Chat, ChatFailed, mentioned
 from app.domain.coach.tools import GameKind, place
 
 MAX_CHARS = 1100
-VERSION = 4  # raise when the facts or checks change, so reports stored under older rules are written again
+TURNING_MIN = 0.1  # a swing smaller than 10 points is not called a turning point
+_TURNING = re.compile(r"turning point|decisive|pivotal|game-changing|key moment|deciding", re.I)
+VERSION = 5  # raise when the facts or checks change, so reports stored under older rules are written again
 RESULT_WORDS = {"win": "won", "loss": "lost", "draw": "drew"}
 _CONTRADICTS = {
     "win": re.compile(r"\byou (?:lost|drew)\b|\b(?:a|the) (?:loss|draw)\b", re.I),
@@ -36,7 +38,7 @@ SYSTEM = (
     "game for the player: 3 to 5 sentences (at most 120 words), plain text, no lists, headings or markdown. You cannot "
     "see the board: use only the facts below, copy numbers exactly as written, and name moves exactly as written (for "
     "example 'column 4' or 'the top-left square'). Never describe threats, lines or pieces. Say how the game went, "
-    "name the turning point if there is one, and end with one concrete lesson taken from the facts. Point to every "
+    "name the turning point given in the facts if there is one (call no other move decisive or the turning point), and end with one concrete lesson taken from the facts. Point to every "
     "moment as 'at move N', with the move numbers from the facts, instead of words for parts of the game. Compare "
     "chances only with the numbers given. Do not mention errors other than those listed. Be honest and encouraging."
 )
@@ -67,8 +69,10 @@ def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tup
         facts.append("The player's errors: " + ", ".join(f"{n} {label}{'s' if n > 1 else ''}" for label, n in errors.items() if n) + ".")
         wrong = [m for m in human if m["label"] in errors]
         facts.append("They came at " + _join([f"move {m['ply'] + 1} ({m['label']})" for m in wrong]) + ".")
-        if wrong[-1]["ply"] < human[-1]["ply"]:
-            facts.append(f"After move {wrong[-1]['ply'] + 1}, every move by the player was rated best, good or forced.")
+        later = [m for m in human if m["ply"] > wrong[-1]["ply"]]
+        if later:  # named by the first clean move, so "from move N on" and "after move N" both read correctly
+            facts.append(f"The player's last error was move {wrong[-1]['ply'] + 1}. From move {later[0]['ply'] + 1} on, "
+                         "every move by the player was rated best, good or forced.")
     else:
         facts.append("The player made no inaccuracies, mistakes or blunders.")
     if moves:
@@ -90,6 +94,14 @@ def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tup
                          f"preferred {place(kind, m['best'])}; the player's chance of winning rose from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
     if not analysis["critical"]:
         facts.append("No move by either side gave away much.")
+    tp = turning_point(analysis)
+    if tp:
+        m, before = tp
+        who = "the player's" if m["by"] == "human" else "the AI's"
+        facts.append(f"The turning point (the biggest swing toward the final result) was move {m['ply'] + 1}, {who} move, "
+                     f"when the player's chance of winning went from {_pct(before)} to {_pct(m['p_after'])}.")
+    else:
+        facts.append("There was no clear turning point.")
     worst = next((moves[p] for p in analysis["critical"] if moves[p]["by"] == "human"), None)
     if worst:
         facts.append(f"Lesson: at move {worst['ply'] + 1}, {place(kind, worst['best'])} was the move to find.")
@@ -100,6 +112,24 @@ def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tup
     return facts, named
 
 
+def turning_point(analysis: dict[str, Any]) -> tuple[dict[str, Any], float] | None:
+    """The move with the biggest change in the player's chance toward the final result, as drawn on the chances chart
+    (each point compared with the one before). Toward 0 for a loss, toward 1 for a win, either way for a draw."""
+    moves = analysis["moves"]
+    if not moves:
+        return None
+    sign = {"win": 1, "loss": -1, "draw": 0}[analysis["result"]]
+    best: tuple[float, dict[str, Any], float] | None = None
+    prev = moves[0]["p_before"]
+    for m in moves:
+        delta = m["p_after"] - prev
+        size = abs(delta) if sign == 0 else delta * sign
+        if size >= TURNING_MIN and (best is None or size > best[0]):
+            best = (size, m, prev)
+        prev = m["p_after"]
+    return (best[1], best[2]) if best else None
+
+
 def template_report(kind: GameKind, analysis: dict[str, Any], opponent: str) -> str:
     """The plain report, from the same review, shown when no model is available or its text fails the checks."""
     moves, summary = analysis["moves"], analysis["summary"]
@@ -107,9 +137,12 @@ def template_report(kind: GameKind, analysis: dict[str, Any], opponent: str) -> 
            f"{summary['human']['accuracy']}% accuracy (the AI: {summary['ai']['accuracy']}%)."]
     mine = [moves[p] for p in analysis["critical"] if moves[p]["by"] == "human"]
     theirs = [moves[p] for p in analysis["critical"] if moves[p]["by"] == "ai"]
+    tp = turning_point(analysis)
+    if tp:
+        out.append(f"The turning point was move {tp[0]['ply'] + 1}, when your chance of winning went from {_pct(tp[1])} to {_pct(tp[0]['p_after'])}.")
     if mine:
         m = mine[0]
-        out.append(f"The turning point was move {m['ply'] + 1}: you played {place(kind, m['cell'])}, but "
+        out.append(f"Your costliest move was move {m['ply'] + 1}: you played {place(kind, m['cell'])}, but "
                    f"{place(kind, m['best'])} was the move to find, and your chance of winning fell from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
     else:
         out.append("None of your moves gave away much.")
@@ -119,7 +152,7 @@ def template_report(kind: GameKind, analysis: dict[str, Any], opponent: str) -> 
     return " ".join(out)
 
 
-def check_report(kind: GameKind, text: str, facts: list[str], named: set[int], result: str) -> list[str]:
+def check_report(kind: GameKind, text: str, facts: list[str], named: set[int], result: str, turning: int | None = None) -> list[str]:
     """Reasons to reject the model's report (empty list means it passed)."""
     problems = []
     joined = "\n".join(facts)
@@ -137,6 +170,11 @@ def check_report(kind: GameKind, text: str, facts: list[str], named: set[int], r
             break
     if _VAGUE.search(text):
         problems.append(f"made a comparison with no number behind it ('{_VAGUE.search(text).group(0)}')")  # type: ignore[union-attr]
+    for sentence in re.split(r"(?<=[.!?])\s+", text):  # "turning point" or "decisive" only for the facts' turning point
+        word = _TURNING.search(sentence)
+        if word and (turning is None or not re.search(rf"\bmove {turning + 1}\b", sentence)):
+            problems.append(f"called a move '{word.group(0)}' that is not the turning point in the facts")
+            break
     if _CONTRADICTS[result].search(text):
         problems.append("contradicted the result")
     known = {float(n) for n in _NUMBER.findall(joined)}  # compared as values, so "100%" matches "100.0%"
@@ -156,6 +194,8 @@ def write_report(kind: GameKind, analysis: dict[str, Any], opponent: str, chat: 
     facts, named = report_facts(kind, analysis, opponent)
     fallback = template_report(kind, analysis, opponent)
     provider = model = None
+    tp = turning_point(analysis)
+    turning = tp[0]["ply"] if tp else None
     attempts, rejected = 0, []  # rejected: the problems of each draft that failed, in order
 
     def done(source: str, body: str, problems: list[str], note: str = "") -> dict[str, Any]:
@@ -175,7 +215,7 @@ def write_report(kind: GameKind, analysis: dict[str, Any], opponent: str, chat: 
         attempts += 1
         provider, model = reply.get("provider"), reply.get("model")
         text = reply.get("content") or ""
-        problems = check_report(kind, text, facts, named, analysis["result"])
+        problems = check_report(kind, text, facts, named, analysis["result"], turning)
         if not problems:
             return done("llm", text, [])
         rejected.append(problems)

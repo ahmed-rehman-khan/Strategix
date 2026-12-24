@@ -59,7 +59,7 @@ def test_facts_say_when_the_errors_stopped() -> None:
     moves = [mv(0, "human", "mistake"), mv(1, "ai", "best"), mv(2, "human", "best"), mv(3, "ai", "best"), mv(4, "human", "forced")]
     side = {"accuracy": 80.0, "counts": {"mistake": 1}}
     facts, _ = report_facts("connect4", {"result": "draw", "moves": moves, "summary": {"human": side, "ai": side}, "critical": []}, OPPONENT)
-    assert "They came at move 1 (mistake)." in facts and "After move 1, every move by the player was rated best, good or forced." in facts
+    assert "They came at move 1 (mistake)." in facts and "The player's last error was move 1. From move 3 on, every move by the player was rated best, good or forced." in facts
 
 
 def test_reports_stored_under_older_rules_are_written_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -109,6 +109,14 @@ def test_provider_failure_on_the_rewrite_keeps_the_first_reasons() -> None:
         return {"content": "You won!", "provider": "fake", "model": "fake-1"}
     r = write_report("tictactoe", blunder_game(), OPPONENT, flaky)
     assert r["source"] == "template" and any("contradicted" in p for p in r["problems"]) and r["attempts"] == 1
+
+
+def test_turning_point_is_the_biggest_swing_toward_the_result() -> None:
+    facts, named = report_facts("tictactoe", blunder_game(), OPPONENT)
+    assert any(f.startswith("The turning point (the biggest swing toward the final result) was move 5, the player's move") for f in facts)
+    assert check_report("tictactoe", "You lost. Move 3 was decisive.", facts, named, "loss", turning=4)
+    assert check_report("tictactoe", "You lost. The turning point was move 5.", facts, named, "loss", turning=4) == []
+    assert check_report("tictactoe", "You lost. The turning point was move 5.", facts, named, "loss", turning=None)
 
 
 def test_numbers_match_by_value() -> None:
