@@ -7,7 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import client_id, current_player
-from app.application.analysis import analyse_later, analyse_on_save_enabled, ensure_analysis
+from fastapi.responses import JSONResponse
+
+from app.application.analysis import analyse_later, analyse_on_save_enabled, ensure_analysis, is_cached, progress_of
 from app.application.coach import current_report, game_report
 from app.domain.games.chess import Position
 from app.domain.games.connect4 import ConnectFour
@@ -120,7 +122,8 @@ def record_connect4(body: RecordC4, background: BackgroundTasks, player: Player 
 
 
 @router.post("/chess", response_model=SummaryOut)
-def record_chess(body: RecordChess, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> SummaryOut:
+def record_chess(body: RecordChess, background: BackgroundTasks, player: Player = Depends(current_player),
+                 db: Session = Depends(get_db)) -> SummaryOut:
     """Store a chess game after replaying it with the real rules: finished, or resigned by the player."""
     p = Position.start()
     human_side = 0 if body.human_mark == 1 else 1
@@ -137,6 +140,8 @@ def record_chess(body: RecordChess, player: Player = Depends(current_player), db
                   moves=[Move(ply=i, **m.model_dump()) for i, m in enumerate(body.moves)])
     db.add(stored)
     db.commit()
+    if analyse_on_save_enabled():
+        background.add_task(analyse_later, stored.id)  # a chess review takes a while: start it straight away
     return _summary(stored)
 
 
@@ -183,13 +188,19 @@ def stats(player: Player = Depends(current_player), db: Session = Depends(get_db
 
 
 @router.get("/{game_id}/analysis")
-def game_analysis(game_id: str, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Post-game review of one of the player's games. Computed on first request, then cached."""
+def game_analysis(game_id: str, background: BackgroundTasks, player: Player = Depends(current_player),
+                  db: Session = Depends(get_db)) -> Any:
+    """Post-game review of one of the player's games. Computed on first request, then cached. A chess review takes
+    tens of seconds, so it runs in the background: until it is ready the answer is 202 with how far it has got."""
     g = db.get(Game, game_id)
     if g is None or g.player_id != player.id:
         raise HTTPException(404, "Game not found.")
-    if g.game == "chess":
-        raise HTTPException(409, "The chess review is coming in the next update.")
+    if g.game == "chess" and not is_cached(db, g.id):
+        running = progress_of(g.id)
+        if running is None:
+            background.add_task(analyse_later, g.id)
+            running = (0, len(g.moves) + 1)
+        return JSONResponse({"status": "pending", "done": running[0], "total": running[1] or len(g.moves) + 1}, status_code=202)
     data = ensure_analysis(db, g)
     report = current_report(data)
     return {**{k: v for k, v in data.items() if k != "report"}, **({"report": report} if report else {})}
@@ -203,7 +214,7 @@ def written_report(game_id: str, request: Request, player: Player = Depends(curr
     if g is None or g.player_id != player.id:
         raise HTTPException(404, "Game not found.")
     if g.game == "chess":
-        raise HTTPException(409, "The chess review is coming in the next update.")
+        raise HTTPException(409, "The written chess report is coming in the next update; the move-by-move review is ready.")
     if g.agent == "online":
         raise HTTPException(409, "Written reports are for games against the AI; the move-by-move review works for online games.")
     return game_report(db, g, client_id(request))

@@ -299,6 +299,11 @@ def chess_flow(page, tag: str) -> int:
             page.locator(".chess .sq.target").first.click()
             page.wait_for_function(f"{sans} >= {2 * i}", timeout=20000)
         page.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=20000)
+        # The engine's thinking: the algorithm comparison loads for its last move.
+        page.click("button:has-text('Compare with other algorithms')")
+        page.wait_for_selector(".thinking-panel table", timeout=20000)
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(OUT / f"{tag}-chess-thinking.png"), full_page=True)
         page.click("button:has-text('Take back')")
         page.wait_for_function(f"{sans} === 4", timeout=10000)
         # 4. Changing the level mid-game asks first.
@@ -310,7 +315,7 @@ def chess_flow(page, tag: str) -> int:
         page.wait_for_timeout(400)
         page.screenshot(path=str(OUT / f"{tag}-chess.png"), full_page=True)
         problems += check(page, f"{tag}-chess")
-        # 5. Resign: the result card appears over the board.
+        # 6. Resign: the result card appears over the board.
         page.click("button:has-text('Resign')")
         page.click("button:has-text('Yes, resign')")
         page.wait_for_selector(".result-card:has-text('You resigned')", timeout=5000)
@@ -320,7 +325,10 @@ def chess_flow(page, tag: str) -> int:
         page.locator(".chess .sq[data-sq='11']").click(force=True)
         page.click(".result-card button:has-text('Replay')")
         page.wait_for_selector(".chess .pc", timeout=15000)
-        page.wait_for_timeout(500)
+        page.wait_for_selector(".review-row .card", timeout=90000)  # the engine review, run in the background
+        page.locator(".san-list button").nth(2).click()
+        page.wait_for_selector(".move-verdict", timeout=5000)
+        page.wait_for_timeout(900)
         page.screenshot(path=str(OUT / f"{tag}-chess-replay.png"), full_page=True)
         return problems + check(page, f"{tag}-chess-replay")
     except Exception as exc:  # noqa: BLE001

@@ -11,6 +11,7 @@ Pieces are signed: positive white, negative black. `Position` is mutable with ma
 Draws: stalemate, insufficient material, threefold repetition and the fifty-move rule are applied automatically (in
 over-the-board chess the last two must be claimed; applying them at once keeps online games from running forever).
 """
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -56,6 +57,16 @@ def uci(m: int) -> str:
 
 
 A1, E1, H1, A8, E8, H8 = (to120(s) for s in (0, 4, 7, 56, 60, 63))
+TO64 = [to64(i) if 21 <= i <= 98 and 1 <= i % 10 <= 8 else -1 for i in range(120)]  # lookups beat arithmetic in the search
+TO120 = [to120(s) for s in range(64)]
+
+# Zobrist keys: each (piece, square) gets a random 64-bit number and a position's key is the XOR of its pieces',
+# so a move updates the key with a few XORs instead of hashing the whole board.
+_rng = random.Random(20261227)
+ZP = [[_rng.getrandbits(64) for _ in range(120)] for _ in range(13)]  # index piece + 6
+ZT = _rng.getrandbits(64)
+ZC = [_rng.getrandbits(64) for _ in range(16)]
+ZE = [_rng.getrandbits(64) for _ in range(120)]
 # Castling rights left after a move touches a square: K=1, Q=2 (white), k=4, q=8 (black).
 RIGHTS_KEPT = [15] * 120
 RIGHTS_KEPT[A1], RIGHTS_KEPT[E1], RIGHTS_KEPT[H1] = 15 & ~2, 15 & ~3, 15 & ~1
@@ -65,14 +76,15 @@ RIGHTS_KEPT[A8], RIGHTS_KEPT[E8], RIGHTS_KEPT[H8] = 15 & ~8, 15 & ~12, 15 & ~4
 class Position:
     """A chess position that can make and unmake moves in place."""
 
-    __slots__ = ("b", "turn", "castling", "ep", "half", "full", "keys", "_undo", "kings")
+    __slots__ = ("b", "turn", "castling", "ep", "half", "full", "keys", "_undo", "kings", "z")
 
     def __init__(self) -> None:
         self.b = [OFF] * 120
         self.turn, self.castling, self.ep, self.half, self.full = WHITE, 0, 0, 0, 1
         self.keys: list[int] = []
-        self._undo: list[tuple[int, int, int, int, int, int]] = []
+        self._undo: list[tuple[int, int, int, int, int, int, int]] = []
         self.kings = [0, 0]
+        self.z = 0  # Zobrist hash of the pieces alone
 
     # ---- setting up ----
     @classmethod
@@ -98,6 +110,11 @@ class Position:
         p.ep = 0 if parts[3] == "-" else to120("abcdefgh".index(parts[3][0]) + 8 * (int(parts[3][1]) - 1))
         p.half = int(parts[4]) if len(parts) > 4 else 0
         p.full = int(parts[5]) if len(parts) > 5 else 1
+        p.z = 0
+        for i in range(64):
+            v = p.b[to120(i)]
+            if v:
+                p.z ^= ZP[v + 6][to120(i)]
         p.keys = [p.key()]
         return p
 
@@ -118,7 +135,7 @@ class Position:
     def copy(self) -> "Position":
         q = Position.__new__(Position)
         q.b, q.turn, q.castling, q.ep, q.half, q.full = self.b[:], self.turn, self.castling, self.ep, self.half, self.full
-        q.keys, q._undo, q.kings = self.keys[:], self._undo[:], self.kings[:]
+        q.keys, q._undo, q.kings, q.z = self.keys[:], self._undo[:], self.kings[:], self.z
         return q
 
     def key(self) -> int:
@@ -130,7 +147,7 @@ class Position:
             behind = ep - 10 * sign
             if self.b[behind - 1] != sign and self.b[behind + 1] != sign:
                 ep = 0
-        return hash((tuple(self.b), self.turn, self.castling, ep))
+        return self.z ^ (ZT if self.turn else 0) ^ ZC[self.castling] ^ (ZE[ep] if ep else 0)
 
     def fen(self) -> str:
         rows = []
@@ -194,7 +211,7 @@ class Position:
             v = b[sq] * sign
             if v <= 0:
                 continue
-            f = to64(sq)
+            f = TO64[sq] * 64
             if v == PAWN:
                 up = 10 * sign
                 last = (sq + up) // 10 == (9 if sign == 1 else 2)
@@ -202,24 +219,24 @@ class Position:
                     t = sq + d
                     if (b[t] != OFF and b[t] * sign < 0) or t == self.ep:
                         if last:
-                            out.extend(encode(f, to64(t), p) for p in (QUEEN, KNIGHT, ROOK, BISHOP))
+                            out.extend(f + TO64[t] + 4096 * p for p in (QUEEN, KNIGHT, ROOK, BISHOP))
                         else:
-                            out.append(encode(f, to64(t)))
+                            out.append(f + TO64[t])
                 if b[sq + up] == 0 and (not captures_only or last):
                     if last:
-                        out.extend(encode(f, to64(sq + up), p) for p in (QUEEN, KNIGHT, ROOK, BISHOP))
+                        out.extend(f + TO64[sq + up] + 4096 * p for p in (QUEEN, KNIGHT, ROOK, BISHOP))
                     else:
-                        out.append(encode(f, to64(sq + up)))
+                        out.append(f + TO64[sq + up])
                         start = (sq // 10) == (3 if sign == 1 else 8)
                         if start and b[sq + 2 * up] == 0 and not captures_only:
-                            out.append(encode(f, to64(sq + 2 * up)))
+                            out.append(f + TO64[sq + 2 * up])
             elif v == KNIGHT or v == KING:
                 for d in KNIGHT_STEPS if v == KNIGHT else KING_STEPS:
                     t = sq + d
                     x = b[t]
                     if x == OFF or x * sign > 0 or (captures_only and x == 0):
                         continue
-                    out.append(encode(f, to64(t)))
+                    out.append(f + TO64[t])
                 if v == KING and not captures_only:
                     out.extend(self._castles(sq, sign))
             else:
@@ -227,10 +244,10 @@ class Position:
                     t = sq + d
                     while b[t] == 0:
                         if not captures_only:
-                            out.append(encode(f, to64(t)))
+                            out.append(f + TO64[t])
                         t += d
                     if b[t] != OFF and b[t] * sign < 0:
-                        out.append(encode(f, to64(t)))
+                        out.append(f + TO64[t])
         return out
 
     def _castles(self, sq: int, sign: int) -> list[int]:
@@ -250,9 +267,9 @@ class Position:
     def make(self, m: int) -> bool:
         """Play a pseudo-legal move. Returns False (and leaves the move made) if it leaves the mover's king in check;
         the caller must then unmake it."""
-        f, t, promo = decode(m)
-        fr, to, b = to120(f), to120(t), self.b
+        fr, to, promo, b = TO120[(m >> 6) & 63], TO120[m & 63], m >> 12, self.b
         piece, captured = b[fr], b[to]
+        z = self.z
         sign = 1 if piece > 0 else -1
         kind = abs(piece)
         extra = 0  # en passant: the captured pawn's square; castling: the rook's start square (negative)
@@ -260,12 +277,19 @@ class Position:
             extra = to - 10 * sign
             captured = b[extra]
             b[extra] = 0
-        elif kind == KING and abs(to - fr) == 2:
-            rook_from, rook_to = (fr + 3, fr + 1) if to > fr else (fr - 4, fr - 1)
-            b[rook_to], b[rook_from] = b[rook_from], 0
-            extra = -rook_from
-        self._undo.append((m, captured, self.castling, self.ep, self.half, extra))
-        b[to], b[fr] = (sign * promo if promo else piece), 0
+            z ^= ZP[captured + 6][extra]
+        else:
+            if captured:
+                z ^= ZP[captured + 6][to]
+            if kind == KING and abs(to - fr) == 2:
+                rook_from, rook_to = (fr + 3, fr + 1) if to > fr else (fr - 4, fr - 1)
+                b[rook_to], b[rook_from] = b[rook_from], 0
+                z ^= ZP[sign * ROOK + 6][rook_from] ^ ZP[sign * ROOK + 6][rook_to]
+                extra = -rook_from
+        self._undo.append((m, captured, self.castling, self.ep, self.half, extra, self.z))
+        placed = sign * promo if promo else piece
+        b[to], b[fr] = placed, 0
+        self.z = z ^ ZP[piece + 6][fr] ^ ZP[placed + 6][to]
         if kind == KING:
             self.kings[self.turn] = to
         self.castling &= RIGHTS_KEPT[fr] & RIGHTS_KEPT[to]
@@ -278,14 +302,25 @@ class Position:
         self.keys.append(self.key())
         return not self.attacked(self.kings[mover], self.turn)
 
+    def make_null(self) -> None:
+        """Pass the move (not legal in chess; the engine's null-move pruning uses it). Undo with `unmake`."""
+        self._undo.append((0, 0, self.castling, self.ep, self.half, 0, self.z))
+        self.ep, self.half, self.turn = 0, self.half + 1, 1 - self.turn
+        self.keys.append(self.key())
+
+    def unmake_null(self) -> None:
+        self.unmake()
+
     def unmake(self) -> None:
-        m, captured, self.castling, self.ep, self.half, extra = self._undo.pop()
+        m, captured, self.castling, self.ep, self.half, extra, self.z = self._undo.pop()
         self.keys.pop()
+        if m == 0:  # a null move (a1-a1 is never a real move)
+            self.turn = 1 - self.turn
+            return
         self.turn = 1 - self.turn
         if self.turn == BLACK:
             self.full -= 1
-        f, t, promo = decode(m)
-        fr, to, b = to120(f), to120(t), self.b
+        fr, to, promo, b = TO120[(m >> 6) & 63], TO120[m & 63], m >> 12, self.b
         piece = b[to]
         sign = 1 if piece > 0 else -1
         b[fr] = sign * PAWN if promo else piece

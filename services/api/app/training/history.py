@@ -42,6 +42,13 @@ def summarise(model: str, d: dict[str, Any]) -> dict[str, Any]:
         best = max(d["models"], key=lambda m: m["test_acc"])
         return {"trained_at": d.get("created"), "rows": d["dataset"]["rows"], "models_compared": len(d["models"]),
                 "best_model": best["name"], "best_test_accuracy": best["test_acc"], "majority_baseline": d["dataset"]["majority_baseline"]}
+    if model == "chess-eval":
+        t = d["training"]
+        out = {"trained_at": d.get("created"), "positions": t["train_positions"] + t["test_positions"], "games": t["games"],
+               "learned_test_mse": t["learned_test_mse"], "hand_test_mse": t["hand_test_mse"], "in_use": bool(d.get("use"))}
+        for r in d.get("benchmark", []):
+            out[f"score_vs_hand_depth{r['depth']}"] = r["learned_score"]
+        return out
     if model == "player-models":
         out: dict[str, Any] = {"trained_at": max(g["trained"] for g in d.values())}
         for game, g in d.items():

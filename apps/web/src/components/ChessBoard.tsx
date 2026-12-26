@@ -26,7 +26,6 @@ export function ChessBoard(p: {
   turn?: 0 | 1;
   hint?: { from: number; to: number } | null;
   mated?: number | null; // the square of a checkmated king
-  thinking?: string | null;
   overlay?: ReactNode;
   animate?: boolean; // false for jumps (a replay moving several moves at once)
 }) {
@@ -180,7 +179,6 @@ export function ChessBoard(p: {
           <ChessPiece kind={Math.abs(p.board[drag.from])} white={p.board[drag.from] > 0} />
         </span>
       )}
-      {p.thinking && <span className="board-tag reveal" role="status">{p.thinking}</span>}
       {promo && (
         <div className="promo reveal" role="dialog" aria-label="Choose a piece to promote to">
           <p>Promote to</p>

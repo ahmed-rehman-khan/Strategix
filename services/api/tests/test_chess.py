@@ -96,7 +96,15 @@ def test_api_plays_validates_and_records() -> None:
     assert client.post("/history/chess", json={"agent": "search", "label": "x", "human_mark": 1, "moves": unfinished}, headers=h).status_code == 422
     resigned = client.post("/history/chess", json={"agent": "search", "label": "x", "human_mark": 1, "moves": unfinished, "resigned": True}, headers=h)
     assert resigned.json()["result"] == "loss"
-    assert client.get(f"/history/{saved.json()['id']}/analysis", headers=h).status_code == 409
+    # The review runs in the background: first a 202 with progress, then (the test client runs background tasks at
+    # once) the finished review. Fool's mate: g4 is the blunder that allows mate, Qh4 is the best move.
+    first = client.get(f"/history/{saved.json()['id']}/analysis", headers=h)
+    assert first.status_code == 202 and first.json()["status"] == "pending"
+    review = client.get(f"/history/{saved.json()['id']}/analysis", headers=h).json()
+    labels = [m["label"] for m in review["moves"]]
+    assert labels[2] == "blunder" and labels[3] == "best"
+    assert review["moves"][2]["best_san"] and review["moves"][3]["eval_white"] == -10.0
+    assert review["summary"]["human"]["counts"]["blunder"] == 1
     assert client.get("/history/decisions", headers=h).json() == []  # the Inspector is not for chess yet
 
 
@@ -122,3 +130,85 @@ def test_engine_noise_never_picks_a_refuted_move() -> None:
         reply = ChessAgent(depth=2)
         reply.best(after)
         assert -reply.value >= agent.scores[m] - 150  # the opponent's best reply does not win material back
+
+
+def test_move_facts_on_random_games() -> None:
+    """The move descriptions never crash (edge files, promotions, castling, en passant) and name real things."""
+    import random
+
+    from app.domain.agents.chess_explain import describe
+
+    rng = random.Random(5)
+    for _ in range(30):
+        p = Position.start()
+        for _ in range(rng.randint(10, 160)):
+            legal = p.legal_moves()
+            if not legal or p.outcome():
+                break
+            m = rng.choice(legal)
+            for fact in describe(p, m):
+                assert fact.endswith(".") and len(fact) < 140
+            p.make(m)
+
+
+def test_known_move_facts() -> None:
+    from app.domain.agents.chess_explain import describe
+
+    p = Position.from_fen("r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4")
+    castle = encode(4, 6)
+    assert any("Castles kingside" in f for f in describe(p, castle))
+    fork = Position.from_fen("r3k3/8/8/1N6/8/8/8/4K3 w q - 0 1")  # Nc7+ forks king and rook
+    facts = describe(fork, encode(33, 50))
+    assert any("check" in f for f in facts) and any("rook on a8" in f for f in facts)
+
+
+def test_book_lines_are_legal_and_named() -> None:
+    from app.domain.agents.chess_book import LINES, opening_name
+
+    for opening, line in LINES.items():
+        p = Position.start()
+        for u in line.split():
+            p.make({uci(m): m for m in p.legal_moves()}[u])
+        assert opening_name(line.split()) == opening
+    assert opening_name(("e2e4", "c7c5")) == "Sicilian Defence"
+
+
+def test_fast_evaluation_matches_the_trained_formula() -> None:
+    """The engine's fast evaluator must equal the plain weighted feature sum that the training fits."""
+    import random
+
+    from app.domain.agents.chess_eval import HAND, Evaluator, linear_score
+
+    ev, rng = Evaluator(HAND, "hand"), random.Random(3)
+    for _ in range(40):
+        p = Position.start()
+        for _ in range(rng.randint(0, 100)):
+            legal = p.legal_moves()
+            if not legal:
+                break
+            p.make(rng.choice(legal))
+        white = linear_score(p, HAND)
+        fast = ev(p)
+        if abs(white) > 300:
+            continue  # the endgame mop-up term may apply
+        assert abs(fast - (white if p.turn == 0 else -white)) <= 1
+
+
+def test_zobrist_key_matches_a_fresh_position() -> None:
+    import random
+
+    rng = random.Random(9)
+    p = Position.start()
+    for _ in range(120):
+        legal = p.legal_moves()
+        if not legal:
+            break
+        p.make(rng.choice(legal))
+        assert p.keys[-1] == Position.from_fen(p.fen()).keys[-1]
+
+
+def test_engine_finds_a_mate_that_pruning_once_hid() -> None:
+    """Regression: reverse futility pruning made the engine miss this mating attack (Win at Chess no. 1)."""
+    p = Position.from_fen("2rr3k/pp3pp1/1nnqbN1p/3pN3/2pP4/2P3Q1/PPB4P/R4RK1 w - - 0 1")
+    a = ChessAgent(depth=3)
+    assert p.san(a.best(p)) == "Qg6" and a.value > MATE - 1000

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { chessMove, chessPosition, recordChess, type ChessLevel, type ChessReply, type ChessView, type MoveLog } from "../api";
 import { ChessBoard } from "../components/ChessBoard";
 import { ChessPiece } from "../components/ChessPiece";
+import { ChessThinking } from "../components/ChessThinking";
 import { useNotice } from "../components/Notice";
 import { Seg } from "../components/Seg";
 import { setReplayTarget } from "../replayTarget";
@@ -13,15 +14,6 @@ const NOTES: Record<ChessLevel, string> = {
   easy: "Looks one move ahead (plus any captures that follow) and plays a random move about a third of the time. Takebacks allowed.",
   medium: "Looks two moves ahead plus captures, and slips up now and then. Takebacks allowed.",
   hard: "Searches as deep as it can in 2 seconds, usually four or five moves with every capture sequence played out. No takebacks.",
-};
-const WHY: Record<string, string> = {
-  slip: "A deliberate slip: at this level the engine sometimes plays a random move.",
-  forced_win: "It has found a forced checkmate.",
-  lost: "It sees that it is getting mated and is making the best of it.",
-  capture: "It takes material: the search found the exchange works out in its favour.",
-  promote: "It promotes a pawn.",
-  check: "It gives check, the best move the search found.",
-  solid: "The best move its search found: it improves its pieces without giving anything away.",
 };
 const WHY_END: Record<string, string> = {
   stalemate: "The side to move has no legal move but is not in check.",
@@ -52,6 +44,7 @@ export default function Chess() {
   const [level, setLevel] = useState<ChessLevel>("medium");
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<ChessReply | null>(null);
+  const [infoPly, setInfoPly] = useState(0); // the ply the explained engine move was played at
   const [error, setError] = useState<"" | "engine" | "start">("");
   const [resigned, setResigned] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -85,6 +78,7 @@ export default function Chess() {
       setSans((s) => [...s, r.san]);
       setPos(r.position);
       setInfo(r);
+      setInfoPly(list.length);
       sound(r.san, !!r.position.outcome);
     } catch {
       if (g === gen.current) setError("engine");
@@ -177,7 +171,7 @@ export default function Chess() {
   const pairs = Array.from({ length: Math.ceil(sans.length / 2) }, (_, i) => [sans[2 * i], sans[2 * i + 1]]);
   const caps = pos ? captured(pos.board) : null;
   const mine = human === 1 ? 1 : -1;
-  const tray = (colour: 1 | -1) => {
+  const tray = (colour: 1 | -1, note?: string | null) => {
     if (!caps) return null;
     const pieces = colour === 1 ? caps.black : caps.white; // pieces this colour has taken
     const lead = colour * caps.diff;
@@ -185,6 +179,7 @@ export default function Chess() {
       <div className="captured" aria-label={`${colour === 1 ? "White" : "Black"} has taken ${pieces.length} pieces`}>
         {pieces.map((k, i) => <ChessPiece key={i} kind={k} white={colour !== 1} />)}
         {lead > 0 && <b>+{lead}</b>}
+        {note && <span className="thinking reveal" role="status">{note}</span>}
       </div>
     );
   };
@@ -208,11 +203,10 @@ export default function Chess() {
       <p className="sub" aria-live="polite">{status}</p>
       <div className="play c4play chess-play">
         <div className="stage">
-          {tray(mine === 1 ? -1 : 1)}
+          {tray(mine === 1 ? -1 : 1, busy && !humanTurn && !over ? "Engine thinking…" : null)}
           {pos ? (
             <ChessBoard board={pos.board} mine={mine} legal={humanTurn && !busy ? pos.legal : []} onMove={play} onBlocked={blocked}
-              last={last} check={pos.check} turn={pos.turn} mated={mated}
-              thinking={busy && !humanTurn && !over ? "Engine thinking…" : null} overlay={card} />
+              last={last} check={pos.check} turn={pos.turn} mated={mated} overlay={card} />
           ) : <div className="chess skeleton" aria-busy="true" />}
           {tray(mine)}
           {notice.node}
@@ -264,10 +258,7 @@ export default function Chess() {
             <section className="card">
               <h2>Why the engine chose its move</h2>
               {info ? (
-                <>
-                  <p className="why"><b>{info.san}</b>. {WHY[info.reason] ?? WHY.solid}</p>
-                  <p className="note">Searched {info.nodes.toLocaleString()} positions to depth {info.depth} in {Math.round(info.time_ms)} ms · {Math.abs(info.value) >= 99_000 ? "checkmate found" : `evaluation ${(info.value / 100).toFixed(2)} pawns for the engine`}.</p>
-                </>
+                <ChessThinking info={info} ply={infoPly} before={log.slice(0, infoPly).map((m) => m.cell)} levelName={LEVELS.find((l) => l.id === level)?.label ?? level} />
               ) : <p className="note">Make a move and the engine will explain its reply.</p>}
             </section>
           )}

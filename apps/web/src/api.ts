@@ -175,6 +175,17 @@ export interface ReviewSide { accuracy: number; counts: Record<string, number> }
 export interface GameReport { text: string; source: "llm" | "template"; provider: string | null; model: string | null; facts: string[]; problems: string[]; note: string; ms: number; attempts?: number; rejected?: string[][]; cached?: boolean }
 export interface Review { game: "tictactoe" | "connect4"; depth: number | null; moves: MoveReview[]; summary: { human: ReviewSide; ai: ReviewSide }; critical: number[]; report?: GameReport }
 export const fetchReview = (id: string) => request<Review>(`/history/${id}/analysis`);
+export type ChessLabel = "book" | "best" | "good" | "inaccuracy" | "mistake" | "blunder" | "forced";
+export interface ChessMoveReview {
+  ply: number; by: "human" | "ai"; cell: number; san: string; best: number; best_san: string | null; label: ChessLabel; loss: number;
+  p_before: number; p_after: number; eval_white: number; best_line: string[]; facts: string[];
+}
+export interface ChessReview {
+  game: "chess"; depth: number; moves: ChessMoveReview[]; summary: { human: ReviewSide; ai: ReviewSide }; critical: number[];
+  start_eval_white: number; report?: GameReport;
+}
+export type ChessReviewState = ChessReview | { status: "pending"; done: number; total: number };
+export const fetchChessReview = (id: string) => request<ChessReviewState>(`/history/${id}/analysis`);
 export const writeReport = (id: string) => request<GameReport>(`/history/${id}/report`, { method: "POST" });
 
 export type ArenaGame = "tictactoe" | "connect4";
@@ -336,10 +347,17 @@ export interface ChessView {
   outcome: { reason: "checkmate" | "stalemate" | "material" | "repetition" | "fifty"; winner: 0 | 1 | null; text: string } | null;
 }
 export type ChessLevel = "easy" | "medium" | "hard";
-export interface ChessReply { move: number; san: string; uci: string; value: number; depth: number; nodes: number; time_ms: number; reason: string; position: ChessView }
+export interface ChessCandidate { san: string; value: number; played: boolean; exact: boolean } // inexact: an upper bound
+export interface ChessReply {
+  move: number; san: string; uci: string; value: number; depth: number; nodes: number; time_ms: number;
+  reason: "book" | "slip" | "forced_win" | "lost" | "search"; facts: string[]; line: string[]; candidates: ChessCandidate[];
+  opening: string | null; position: ChessView;
+}
+export interface ChessOpinion { algorithm: string; san: string; move: number; value: number; nodes: number; time_ms: number }
 export interface ChessFrame { board: number[]; san: string | null; check: boolean; from: number | null; to: number | null }
 export const chessPosition = (moves: number[]) => request<ChessView>("/games/chess/position", post({ moves }));
 export const chessMove = (moves: number[], level: ChessLevel) => request<ChessReply>("/games/chess/move", post({ moves, level }));
+export const chessCompare = (moves: number[]) => request<{ opinions: ChessOpinion[] }>("/games/chess/compare", post({ moves }));
 export const chessReplay = (moves: number[]) => request<ChessFrame[]>("/games/chess/replay", post({ moves }));
 export const recordChess = (body: { agent: "search"; label: string; human_mark: 1 | 2; moves: MoveLog[]; resigned?: boolean }) =>
   request<GameSummary>("/history/chess", post(body));
