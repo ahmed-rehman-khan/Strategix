@@ -34,12 +34,13 @@ export function C4Board(p: {
   disabled?: boolean;
   win?: Set<string>;
   hint?: number | null;
+  onBlocked?: () => void; // called for a click while disabled, so the page can say why nothing happened
 }) {
   return (
     <div className="c4" role="group" aria-label="Connect Four board">
       {Array.from({ length: COLS }, (_, c) => (
-        <button key={c} className={`c4col ${p.hint === c ? "hint" : ""}`} disabled={!p.onColumn || p.disabled}
-          onClick={() => p.onColumn?.(c)} aria-label={`Column ${c + 1}`}>
+        <button key={c} className={`c4col ${p.hint === c ? "hint" : ""}`} disabled={!p.onColumn || (p.disabled && !p.onBlocked)}
+          aria-disabled={p.disabled || undefined} onClick={() => (p.disabled ? p.onBlocked?.() : p.onColumn?.(c))} aria-label={`Column ${c + 1}`}>
           {Array.from({ length: ROWS }, (_, k) => {
             const r = ROWS - 1 - k;
             const v = p.grid[r][c];

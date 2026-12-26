@@ -7,13 +7,14 @@ export interface Settings {
   contrast: boolean;
   aiPanel: boolean;
   presenter: boolean;
+  sound: boolean;
 }
 
 const KEY = "settings.v1";
 const SIZES = { s: "15px", m: "16px", l: "18px" };
 
 const defaults = (): Settings => ({
-  theme: "dark", text: "m", contrast: false, aiPanel: true, presenter: false,
+  theme: "dark", text: "m", contrast: false, aiPanel: true, presenter: false, sound: false,
   motion: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "reduced" : "full",
 });
 

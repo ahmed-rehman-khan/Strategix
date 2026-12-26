@@ -8,6 +8,7 @@ import { Seg } from "../components/Seg";
 import { useSettings } from "../settings";
 import { AdaptiveNote, useAdaptive } from "../components/AdaptiveNote";
 import { CoachCard } from "../components/Coach";
+import { useNotice } from "../components/Notice";
 
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const LEVELS: { id: Level; label: string }[] = [
@@ -45,6 +46,7 @@ export default function TicTacToe() {
   const [agent, setAgent] = useState<Agent>("search");
   const [version, setVersion] = useState<Version>("v3");
   const [busy, setBusy] = useState(false);
+  const notice = useNotice();
   const [info, setInfo] = useState<MoveResult | null>(null);
   const [hint, setHint] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -141,13 +143,15 @@ export default function TicTacToe() {
             {board.map((v, i) => {
               const cls = ["cell", hint === i ? "hint" : "", win?.line.includes(i) ? `win ${win.mark === human ? "h" : "a"}` : ""].join(" ");
               return (
-                <button key={i} className={cls} onClick={() => play(i)} disabled={busy || over || !!v}
+                <button key={i} className={cls} onClick={() => (over ? notice.show("The game is over. Start a new game to play again.") : busy ? notice.show("Wait for the AI's move.") : play(i))}
+                  disabled={!!v} aria-disabled={busy || over || undefined}
                   aria-label={`Row ${Math.floor(i / 3) + 1}, column ${(i % 3) + 1}, ${v === 0 ? "empty" : v === 1 ? "X" : "O"}`}>
                   {v !== 0 && <Mark mark={v} mine={v === human} />}
                 </button>
               );
             })}
           </div>
+          {notice.node}
         </div>
 
         <div className="side-cards">

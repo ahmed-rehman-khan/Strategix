@@ -103,3 +103,22 @@ def test_api_plays_validates_and_records() -> None:
 def test_replay_gives_every_board_and_its_notation() -> None:
     frames = client.post("/games/chess/replay", json={"moves": [mv("e2e4"), mv("e7e5"), mv("g1f3")]}).json()
     assert [f["san"] for f in frames] == [None, "e4", "e5", "Nf3"] and frames[3]["board"][SQ["f3"]] == 2 and frames[3]["board"][SQ["g1"]] == 0
+
+
+def test_engine_noise_never_picks_a_refuted_move() -> None:
+    """Regression: alpha-beta gives refuted root moves only an upper bound, which can equal the best score. The
+    level's random noise must choose only among exactly scored moves, or the engine hangs pieces for nothing."""
+    import random
+
+    fen = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4"
+    for seed in range(12):
+        p = Position.from_fen(fen)
+        agent = ChessAgent(depth=3, jitter=15, rng=random.Random(seed))
+        m = agent.best(p)
+        assert m in agent.exact_done
+        assert agent.scores[m] >= max(agent.scores.values()) - 15
+        after = Position.from_fen(fen)
+        after.make(m)
+        reply = ChessAgent(depth=2)
+        reply.best(after)
+        assert -reply.value >= agent.scores[m] - 150  # the opponent's best reply does not win material back

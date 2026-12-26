@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { cancelRoom, createRoom, fetchRoom, joinRoom, myRooms, quickMatch, type BoardEntry, type Control, type OnlineGame, type Room, type Seat, fetchLeaderboard } from "../api";
 import { C4Board, buildGrid, findFour } from "../components/C4Board";
+import { useNotice } from "../components/Notice";
 import { Mark } from "../components/Mark";
 import { Seg } from "../components/Seg";
 import { usable, useRoomSocket, type Link } from "../online";
@@ -109,7 +110,9 @@ function Table({ room, link, error, send }: { room: Room; link: Link; error: str
   const you = room.you as 0 | 1;
   const mine = you + 1;
   const them = room.players[1 - you];
+  const notice = useNotice();
   const myTurn = room.status === "playing" && room.to_play === you && usable(link);
+  const blocked = () => notice.show(room.status === "over" ? "The game is over." : !usable(link) ? "Reconnecting: your move will be possible in a moment." : `Wait for ${them?.name ?? "your opponent"}'s move.`);
   const [confirm, setConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
   const url = `${window.location.origin}${window.location.pathname}#/play/${room.code}`;
@@ -149,8 +152,9 @@ function Table({ room, link, error, send }: { room: Room; link: Link; error: str
       <div className={`play reveal ${room.game === "connect4" ? "c4play" : ""}`}>
         <div className="stage">
           {room.game === "tictactoe"
-            ? <TttBoard moves={room.moves} mine={mine} enabled={myTurn} onPlay={(i) => send({ type: "move", move: i })} />
-            : (() => { const grid = buildGrid(room.moves); return <C4Board grid={grid} mine={mine} onColumn={(c) => send({ type: "move", move: c })} disabled={!myTurn} win={findFour(grid)?.cells} />; })()}
+            ? <TttBoard moves={room.moves} mine={mine} enabled={myTurn} onPlay={(i) => send({ type: "move", move: i })} onBlocked={blocked} />
+            : (() => { const grid = buildGrid(room.moves); return <C4Board grid={grid} mine={mine} onColumn={(c) => send({ type: "move", move: c })} disabled={!myTurn} win={findFour(grid)?.cells} onBlocked={blocked} />; })()}
+          {notice.node}
         </div>
         <div className="side-cards">
           <section className="card">
@@ -234,7 +238,7 @@ function SeatRow({ p, n, you, game, turn, ms, running }: { p: Seat | null; n: 0 
   );
 }
 
-function TttBoard({ moves, mine, enabled, onPlay }: { moves: number[]; mine: number; enabled: boolean; onPlay: (i: number) => void }) {
+function TttBoard({ moves, mine, enabled, onPlay, onBlocked }: { moves: number[]; mine: number; enabled: boolean; onPlay: (i: number) => void; onBlocked: () => void }) {
   const board = Array<number>(9).fill(0);
   moves.forEach((m, i) => { board[m] = i % 2 === 0 ? 1 : 2; });
   const line = LINES.find(([a, b, c]) => board[a] && board[a] === board[b] && board[a] === board[c]);
@@ -242,7 +246,7 @@ function TttBoard({ moves, mine, enabled, onPlay }: { moves: number[]; mine: num
   return (
     <div className="board" role="grid" aria-label="Tic-Tac-Toe board">
       {board.map((v, i) => (
-        <button key={i} className={["cell", line?.includes(i) ? `win ${winMark === mine ? "h" : "a"}` : ""].join(" ")} onClick={() => onPlay(i)} disabled={!enabled || !!v}
+        <button key={i} className={["cell", line?.includes(i) ? `win ${winMark === mine ? "h" : "a"}` : ""].join(" ")} onClick={() => (enabled ? onPlay(i) : onBlocked())} disabled={!!v} aria-disabled={!enabled || undefined}
           aria-label={`Row ${Math.floor(i / 3) + 1}, column ${(i % 3) + 1}, ${v === 0 ? "empty" : v === 1 ? "X" : "O"}`}>
           {v !== 0 && <Mark mark={v} mine={v === mine} />}
         </button>

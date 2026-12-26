@@ -112,6 +112,9 @@ const GAME_NAME = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four", chess: "
 function ChessReplay({ g, step, setStep, onBack }: { g: GameDetail; step: number; setStep: (n: number) => void; onBack: () => void }) {
   const [frames, setFrames] = useState<ChessFrame[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const shown = useRef(step);
+  const forward = step === shown.current + 1; // only a single step forward slides; jumps change at once
+  useEffect(() => { shown.current = step; }, [step]);
   useEffect(() => { chessReplay(g.moves.map((m) => m.cell)).then(setFrames).catch(() => setFailed(true)); }, [g]);
   const n = g.moves.length;
   const f = frames?.[step];
@@ -123,7 +126,7 @@ function ChessReplay({ g, step, setStep, onBack }: { g: GameDetail; step: number
       <p className="sub">{g.label} · {RESULT[g.result]} · {new Date(g.created_at).toLocaleString()}</p>
       <div className="play c4play chess-play">
         <div className="stage">
-          {f ? <ChessBoard board={f.board} mine={g.human_mark === 1 ? 1 : -1} last={f.from === null ? null : { from: f.from, to: f.to }} check={f.check} turn={(step % 2) as 0 | 1} />
+          {f ? <ChessBoard board={f.board} mine={g.human_mark === 1 ? 1 : -1} last={f.from === null ? null : { from: f.from, to: f.to }} check={f.check} turn={(step % 2) as 0 | 1} animate={forward} />
             : <div className="chess skeleton" aria-busy="true" />}
           {failed && <p className="err">Could not rebuild this game.</p>}
         </div>

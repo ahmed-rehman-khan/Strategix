@@ -261,28 +261,68 @@ def agents_flow(page, tag: str) -> int:
 
 
 def chess_flow(page, tag: str) -> int:
-    """Play three moves against the Easy engine by clicking pieces and squares, resign, then replay the game."""
+    """Against the Easy engine: the first move by dragging, then by clicking; a click while the engine thinks must
+    show the wait message and send nothing; a take back; a level change asks first; resign shows the result card;
+    then the replay. The tablet run uses reduced motion."""
+    sans = "[...document.querySelectorAll('.san-list li span')].filter(s => s.textContent).length"
     try:
         page.goto(f"{WEB}/#/chess")
+        if tag == "tablet":
+            page.evaluate("localStorage.setItem('settings.v1', JSON.stringify({...JSON.parse(localStorage.getItem('settings.v1') || '{}'), motion: 'reduced'}))")
+            page.reload()
         page.click("button[role='radio']:has-text('Easy')")
         page.wait_for_selector(".chess .sq.can", timeout=15000)
-        for i in range(3):
+        problems = 0
+        # 1. Drag e2 to e4.
+        page.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=20000)
+        page.locator(".chess .sq[data-sq='28']").scroll_into_view_if_needed()
+        a, b = page.locator(".chess .sq[data-sq='12']").bounding_box(), page.locator(".chess .sq[data-sq='28']").bounding_box()
+        page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(a["x"] + a["width"] / 2, a["y"] - 10, steps=4)
+        page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=8)
+        page.mouse.up()
+        # 2. Clicking while the engine thinks (it waits at least 350 ms): a message, and no extra move.
+        page.evaluate("document.querySelector(\".chess .sq[data-sq='11']\").click()")
+        page.wait_for_function(f"{sans} >= 1", timeout=5000)
+        try:
+            page.wait_for_function("document.querySelector('.notice.on')?.textContent.includes('Wait for the engine')", timeout=3000)
+        except Exception:  # noqa: BLE001
+            print(f"{tag:30s} no 'wait for the engine' message"); problems += 1
+        page.wait_for_function(f"{sans} >= 2", timeout=20000)
+        if page.evaluate(sans) != 2:
+            print(f"{tag:30s} wrong move count after an out-of-turn click"); problems += 1
+        # 3. Two clicked moves, then take one back.
+        for i in (2, 3):
             page.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=20000)
-            page.locator(".chess .sq.can").first.click()
+            page.locator(".chess .sq.can[aria-label*='white']").first.click()
             page.locator(".chess .sq.target").first.click()
-            page.wait_for_function(f"document.querySelectorAll('.san-list li span').length >= {2 * (i + 1)} && "
-                                   f"[...document.querySelectorAll('.san-list li span')].filter(s => s.textContent).length >= {2 * (i + 1)}", timeout=20000)
+            page.wait_for_function(f"{sans} >= {2 * i}", timeout=20000)
+        page.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=20000)
+        page.click("button:has-text('Take back')")
+        page.wait_for_function(f"{sans} === 4", timeout=10000)
+        # 4. Changing the level mid-game asks first.
+        page.click("button[role='radio']:has-text('Medium')")
+        if not page.locator(".confirm-row").is_visible():
+            print(f"{tag:30s} no confirm when changing level mid-game"); problems += 1
+        else:
+            page.click(".confirm-row button:has-text('Keep playing')")
         page.wait_for_timeout(400)
         page.screenshot(path=str(OUT / f"{tag}-chess.png"), full_page=True)
-        bad = check(page, f"{tag}-chess")
+        problems += check(page, f"{tag}-chess")
+        # 5. Resign: the result card appears over the board.
         page.click("button:has-text('Resign')")
         page.click("button:has-text('Yes, resign')")
-        page.wait_for_selector("button:has-text('Replay game'):not([disabled])", timeout=10000)
-        page.click("button:has-text('Replay game')")
+        page.wait_for_selector(".result-card:has-text('You resigned')", timeout=5000)
+        page.wait_for_selector(".result-card button:has-text('Replay'):not([disabled])", timeout=10000)
+        page.wait_for_timeout(450)
+        page.screenshot(path=str(OUT / f"{tag}-chess-over.png"), full_page=True)
+        page.locator(".chess .sq[data-sq='11']").click(force=True)
+        page.click(".result-card button:has-text('Replay')")
         page.wait_for_selector(".chess .pc", timeout=15000)
         page.wait_for_timeout(500)
         page.screenshot(path=str(OUT / f"{tag}-chess-replay.png"), full_page=True)
-        return bad + check(page, f"{tag}-chess-replay")
+        return problems + check(page, f"{tag}-chess-replay")
     except Exception as exc:  # noqa: BLE001
         page.screenshot(path=str(OUT / f"{tag}-chess-fail.png"), full_page=True)
         print(f"{tag:30s} CHESS FLOW FAILED: {str(exc).splitlines()[0][:160]}")
@@ -411,12 +451,12 @@ def main() -> int:
                 page.screenshot(path=str(OUT / "phone-menu.png"))
                 page.click("a[href='#/history']")
                 page.wait_for_timeout(500)
-            for label, index in (("tictactoe", 1), ("connect4", 0)):  # newest first: Connect Four was saved last
+            for label, game in (("tictactoe", "Tic-Tac-Toe"), ("connect4", "Connect Four")):
                 page.goto(f"{WEB}/#/")  # leave History first so its list remounts
                 page.wait_for_timeout(300)
                 page.goto(f"{WEB}/#/history")
                 page.wait_for_timeout(900)
-                page.locator("button", has_text="Replay").nth(index).click()
+                page.locator("li.entry", has_text=game, has_not_text="Online").first.locator("button", has_text="Replay").click()
                 page.wait_for_timeout(500)
                 page.click("button:has-text('Analyse this game')")
                 page.wait_for_selector(".review-anchor", timeout=30000)

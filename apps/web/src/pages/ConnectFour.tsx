@@ -7,6 +7,7 @@ import { setReplayTarget } from "../replayTarget";
 import { useSettings } from "../settings";
 import { AdaptiveNote, useAdaptive } from "../components/AdaptiveNote";
 import { CoachCard } from "../components/Coach";
+import { useNotice } from "../components/Notice";
 
 const LEVELS: { id: Level; label: string }[] = [
   { id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" }, { id: "adaptive", label: "Adaptive" },
@@ -31,6 +32,7 @@ export default function ConnectFour() {
   const [evaluation, setEvaluation] = useState<Evaluation>("hand");
   const { adaptive, failed: adaptiveFailed, refresh: refreshAdaptive, challenge } = useAdaptive("connect4", level === "adaptive");
   const [busy, setBusy] = useState(false);
+  const notice = useNotice();
   const [info, setInfo] = useState<C4Result | null>(null);
   const [hint, setHint] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -115,7 +117,9 @@ export default function ConnectFour() {
       <p className="sub" aria-live="polite">{status}</p>
       <div className="play c4play">
         <div className="stage">
-          <C4Board grid={grid} mine={human} onColumn={play} disabled={busy || over || !humanTurn} win={four?.cells} hint={hint} />
+          <C4Board grid={grid} mine={human} onColumn={play} disabled={busy || over || !humanTurn} win={four?.cells} hint={hint}
+            onBlocked={() => notice.show(over ? "The game is over. Start a new game to play again." : "Wait for the AI's move.")} />
+          {notice.node}
         </div>
         <div className="side-cards">
           <section className="card">

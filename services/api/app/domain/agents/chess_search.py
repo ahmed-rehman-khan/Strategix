@@ -105,6 +105,8 @@ class ChessAgent(Agent[ChessState, int]):
     def __init__(self, depth: int | None = 3, time_ms: int | None = None, epsilon: float = 0.0, jitter: int = 0,
                  rng: random.Random | None = None) -> None:
         self.depth, self.time_ms, self.epsilon, self.jitter = depth, time_ms, epsilon, jitter
+        self.window = max(jitter, 1)  # root moves this close to the best get exact scores
+        self.exact: set[int] = set()
         self.rng = rng or random.Random()
         self.nodes = self.reached = 0
         self.value = 0.0
@@ -120,6 +122,7 @@ class ChessAgent(Agent[ChessState, int]):
     def best(self, p: Position) -> int:
         t0 = time.perf_counter()
         self.nodes, self.slipped, self.tt, self.killers, self.scores = 0, False, {}, {}, {}
+        self.exact_done: set[int] = set()
         legal = p.legal_moves()
         if not legal:
             raise ValueError("No legal moves.")
@@ -131,7 +134,7 @@ class ChessAgent(Agent[ChessState, int]):
             while depth < cap:
                 depth += 1
                 scores = self._root(p, legal, depth)
-                self.scores = scores
+                self.scores, self.exact_done = scores, set(self.exact)
                 best = max(legal, key=lambda m: scores[m])
                 self.reached = depth
                 legal.sort(key=lambda m: -scores[m])  # search the best first next time
@@ -141,7 +144,8 @@ class ChessAgent(Agent[ChessState, int]):
             while len(p._undo) > made:  # the search stopped mid-line: take its moves back
                 p.unmake()
         if self.scores and self.jitter:
-            noisy = {m: s + self.rng.randint(0, self.jitter) for m, s in self.scores.items()}
+            exact = {m: s for m, s in self.scores.items() if m in self.exact_done}
+            noisy = {m: s + self.rng.randint(0, self.jitter) for m, s in exact.items()}
             best = max(noisy, key=noisy.__getitem__)
         self.value = float(self.scores.get(best, 0))
         if self.epsilon and self.rng.random() < self.epsilon and len(legal) > 1:
@@ -150,13 +154,20 @@ class ChessAgent(Agent[ChessState, int]):
         return best
 
     def _root(self, p: Position, legal: list[int], depth: int) -> dict[int, int]:
-        scores, alpha = {}, -INF
+        """Score every root move. Moves within `window` of the best so far get exact scores; a move that falls
+        below that gets only an upper bound (alpha-beta stops once it is shown to be worse), so it is marked
+        inexact and never picked by the jitter or shown as a candidate."""
+        scores, best = {}, -INF
+        self.exact = set()
         for m in legal:
+            floor = best - self.window if best > -INF else -INF
             p.make(m)
-            s = -self._search(p, depth - 1, -INF, -alpha, 1)
+            s = -self._search(p, depth - 1, -INF, -floor, 1)
             p.unmake()
             scores[m] = s
-            alpha = max(alpha, s)
+            if s > floor:
+                self.exact.add(m)
+            best = max(best, s)
         return scores
 
     def _tick(self) -> None:
