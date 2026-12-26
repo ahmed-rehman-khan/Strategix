@@ -304,7 +304,9 @@ export interface Room {
 }
 export const createRoom = (game: OnlineGame) => request<Room>("/play/rooms", post({ game }));
 export const quickMatch = (game: OnlineGame) => request<Room>("/play/quick", post({ game }));
-export const fetchRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}`);
+export const fetchRoom = (code: string, poll = false) => request<Room>(`/play/rooms/${encodeURIComponent(code)}${poll ? "?poll=true" : ""}`);
+export const actInRoom = (code: string, action: { type: "move"; move: number } | { type: "resign" } | { type: "rematch" }) =>
+  request<Room>(`/play/rooms/${encodeURIComponent(code)}/act`, post(action));
 export const joinRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}/join`, post({}));
 export const cancelRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}/cancel`, post({}));
 export const myRooms = () => request<Room[]>("/play/mine");

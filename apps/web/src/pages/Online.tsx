@@ -3,7 +3,7 @@ import { cancelRoom, createRoom, fetchRoom, joinRoom, myRooms, quickMatch, type 
 import { C4Board, buildGrid, findFour } from "../components/C4Board";
 import { Mark } from "../components/Mark";
 import { Seg } from "../components/Seg";
-import { useRoomSocket } from "../online";
+import { usable, useRoomSocket, type Link } from "../online";
 import { usePlayer } from "../session";
 
 const GAMES: { id: OnlineGame; label: string }[] = [{ id: "tictactoe", label: "Tic-Tac-Toe" }, { id: "connect4", label: "Connect Four" }];
@@ -93,16 +93,16 @@ function RoomPage({ code }: { code: string }) {
     return <><h1>Play online</h1><p className="sub">{problem}</p><a className="btn" href="#/play">Back to the lobby</a></>;
   }
   if (!room || room.you === null) {
-    return <><h1>Play online</h1><p className="sub" aria-live="polite">{link === "retrying" ? "Can't reach the live game connection. Retrying… If this lasts, a firewall, antivirus or VPN may be blocking WebSockets." : "Opening the game…"}</p><div className="card skeleton" style={{ height: 320 }} aria-busy="true" /></>;
+    return <><h1>Play online</h1><p className="sub" aria-live="polite">{link === "retrying" ? "Can't reach the game server. Retrying…" : "Opening the game…"}</p><div className="card skeleton" style={{ height: 320 }} aria-busy="true" /></>;
   }
   return <Table room={room} link={link} error={error} send={send} />;
 }
 
-function Table({ room, link, error, send }: { room: Room; link: string; error: string | null; send: ReturnType<typeof useRoomSocket>["send"] }) {
+function Table({ room, link, error, send }: { room: Room; link: Link; error: string | null; send: ReturnType<typeof useRoomSocket>["send"] }) {
   const you = room.you as 0 | 1;
   const mine = you + 1;
   const them = room.players[1 - you];
-  const myTurn = room.status === "playing" && room.to_play === you && link === "open";
+  const myTurn = room.status === "playing" && room.to_play === you && usable(link);
   const [confirm, setConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
   const url = `${window.location.origin}${window.location.pathname}#/play/${room.code}`;
@@ -117,7 +117,7 @@ function Table({ room, link, error, send }: { room: Room; link: string; error: s
   return (
     <>
       <h1>Online · {NAME[room.game]}</h1>
-      <p className="sub" aria-live="polite">{status}{link !== "open" && <span className="link-state"> · Reconnecting…</span>}</p>
+      <p className="sub" aria-live="polite">{status}{!usable(link) && <span className="link-state"> · Reconnecting…</span>}</p>
       {room.status === "waiting" ? (
         <div className="stack online-wait">
           <WaitCard room={room} url={url} copied={copied} copy={copy} />
@@ -143,6 +143,7 @@ function Table({ room, link, error, send }: { room: Room; link: string; error: s
               {room.players.map((p, i) => <SeatRow key={i} p={p} n={i as 0 | 1} you={you} game={room.game} turn={room.to_play === i} />)}
             </ul>
             {error && <p className="err" role="alert">{error}</p>}
+            {link === "backup" && <p className="note">Using the backup connection: this browser or network blocks the live one, so moves can take a second to appear.</p>}
             {room.status === "playing" && (
               <div className="row">
                 {confirm
@@ -152,7 +153,7 @@ function Table({ room, link, error, send }: { room: Room; link: string; error: s
             )}
             {room.status === "over" && (
               <div className="row">
-                <button className="btn primary" disabled={asked || link !== "open"} onClick={() => send({ type: "rematch" })}>{asked ? `Waiting for ${them?.name}…` : them?.rematch ? "Accept rematch" : "Play again"}</button>
+                <button className="btn primary" disabled={asked || !usable(link)} onClick={() => send({ type: "rematch" })}>{asked ? `Waiting for ${them?.name}…` : them?.rematch ? "Accept rematch" : "Play again"}</button>
                 <a className="btn" href="#/play">Lobby</a>
               </div>
             )}

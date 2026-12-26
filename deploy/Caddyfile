@@ -2,6 +2,10 @@
 	email {$ACME_EMAIL}
 	auto_https disable_redirects
 	acme_dns duckdns {$DUCKDNS_TOKEN}
+	servers {
+		# No HTTP/3: Docker publishes 8443 for TCP only, so advertising it would send browsers to a port that is closed.
+		protocols h1 h2
+	}
 }
 
 {$API_DOMAIN}:8443 {

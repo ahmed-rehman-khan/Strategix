@@ -264,8 +264,10 @@ def online_flow(browser, tag: str, opts: dict) -> int:
     """Two separate guests play each other: an invite link game of Tic-Tac-Toe (with a reload mid-game to test
     reconnecting, then a rematch), and a Connect Four quick match."""
     pages, errors, problems = [], [], 0
-    for _ in range(2):
+    for i in range(2):
         ctx = browser.new_context(**opts)
+        if i == 1 and tag != "desktop":  # the second player uses the backup (polling) connection, except on desktop
+            ctx.add_init_script("localStorage.setItem('online.transport', 'poll')")
         pg = ctx.new_page()
         pg.on("pageerror", lambda e: errors.append(f"page error: {e}"))
         pg.on("console", lambda m: errors.append(f"console: {m.text[:120]}") if m.type == "error" and "ERR_NAME_NOT_RESOLVED" not in m.text else None)

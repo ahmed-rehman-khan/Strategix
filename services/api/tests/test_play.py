@@ -129,3 +129,26 @@ def test_open_invites_are_capped() -> None:
     for _ in range(5):
         assert client.post("/play/rooms", json={"game": "tictactoe"}, headers=h).status_code == 200
     assert client.post("/play/rooms", json={"game": "tictactoe"}, headers=h).status_code == 409
+
+
+def test_backup_connection_plays_a_whole_game_without_sockets() -> None:
+    t1, h1 = guest()
+    _, h2 = guest()
+    code = client.post("/play/rooms", json={"game": "tictactoe"}, headers=h1).json()["code"]
+    client.post(f"/play/rooms/{code}/join", headers=h2)
+    with client.websocket_connect(f"/play/ws/{code}") as ws:  # one player on a socket, the other polling
+        ws.send_json({"type": "hello", "token": t1})
+        state(ws)
+        seen = client.get(f"/play/rooms/{code}?poll=true", headers=h2).json()
+        assert all(p["online"] for p in seen["players"])
+        assert state(ws)["players"][seen["you"]]["online"]  # the socket player hears the poller arrive
+        headers = {seen["you"]: h2, 1 - seen["you"]: h1}
+        first, second = headers[seen["to_play"]], headers[1 - seen["to_play"]]
+        assert client.post(f"/play/rooms/{code}/act", json={"type": "move", "move": 0}, headers=second).status_code == 409
+        for i, cell in enumerate([0, 3, 1, 4, 2]):
+            r = client.post(f"/play/rooms/{code}/act", json={"type": "move", "move": cell}, headers=first if i % 2 == 0 else second)
+            assert r.status_code == 200 and r.json()["moves"][-1] == cell
+        assert r.json()["status"] == "over" and r.json()["winner"] == seen["to_play"]
+        assert state(ws)["moves"] == [0]  # the socket player was told about every move as it happened
+    _, h3 = guest()
+    assert client.post(f"/play/rooms/{code}/act", json={"type": "resign"}, headers=h3).status_code == 409
