@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { actInRoom, fetchRoom, roomSocketUrl, type Room } from "./api";
+import { actInRoom, fetchRoom, roomSocketUrl, type Room, type RoomAction } from "./api";
 import { getToken } from "./session";
 
 /** open: live socket. backup: the socket could not be opened, so the page polls the server instead. */
 export type Link = "connecting" | "open" | "retrying" | "backup" | "closed";
-type Out = { type: "move"; move: number } | { type: "resign" } | { type: "rematch" };
 
 const PING_MS = 25_000;
 const MAX_WAIT_MS = 10_000;
@@ -86,7 +85,7 @@ export function useRoomSocket(code: string, enabled: boolean) {
     };
   }, [code, enabled]);
 
-  const send = useCallback((m: Out) => {
+  const send = useCallback((m: RoomAction) => {
     setError(null);
     if (backup.current) {
       actInRoom(code, m).then(setRoom).catch((e: Error) => setError(e.message));

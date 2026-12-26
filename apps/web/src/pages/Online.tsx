@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
-import { cancelRoom, createRoom, fetchRoom, joinRoom, myRooms, quickMatch, type OnlineGame, type Room, type Seat } from "../api";
+import { cancelRoom, createRoom, fetchRoom, joinRoom, myRooms, quickMatch, type Control, type OnlineGame, type Room, type Seat } from "../api";
 import { C4Board, buildGrid, findFour } from "../components/C4Board";
 import { Mark } from "../components/Mark";
 import { Seg } from "../components/Seg";
@@ -8,6 +8,8 @@ import { usePlayer } from "../session";
 
 const GAMES: { id: OnlineGame; label: string }[] = [{ id: "tictactoe", label: "Tic-Tac-Toe" }, { id: "connect4", label: "Connect Four" }];
 const NAME: Record<OnlineGame, string> = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four" };
+const CONTROLS: { id: Control; label: string }[] = [{ id: "none", label: "No clock" }, { id: "1+1", label: "1 min" }, { id: "3+2", label: "3 min" }, { id: "5+3", label: "5 min" }];
+const CONTROL_NOTE: Record<Control, string> = { none: "Take as long as you like.", "1+1": "1 minute each, plus 1 second per move.", "3+2": "3 minutes each, plus 2 seconds per move.", "5+3": "5 minutes each, plus 3 seconds per move." };
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const go = (code: string) => { window.location.hash = `#/play/${code}`; };
 
@@ -18,15 +20,16 @@ export default function Online({ code }: { code: string | null }) {
 function Lobby() {
   const player = usePlayer();
   const [game, setGame] = useState<OnlineGame>("tictactoe");
+  const [control, setControl] = useState<Control>("none");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [rooms, setRooms] = useState<Room[] | null>(null);
   useEffect(() => { if (player) myRooms().then(setRooms).catch(() => setRooms([])); }, [player]);
 
-  const start = (f: (g: OnlineGame) => Promise<Room>) => {
+  const start = (f: (g: OnlineGame, c: Control) => Promise<Room>) => {
     setBusy(true); setError(null);
-    f(game).then((r) => go(r.code)).catch((e: Error) => { setError(e.message); setBusy(false); });
+    f(game, control).then((r) => go(r.code)).catch((e: Error) => { setError(e.message); setBusy(false); });
   };
   const join = (e: FormEvent) => { e.preventDefault(); const c = typed.trim().toUpperCase().replace(/[\s-]/g, ""); if (c) go(c); };
 
@@ -38,11 +41,14 @@ function Lobby() {
         <section className="card reveal">
           <h2>New game</h2>
           <Seg label="Game" value={game} options={GAMES} onChange={setGame} />
+          <h3>Clock</h3>
+          <Seg label="Clock" value={control} options={CONTROLS} onChange={setControl} />
+          <p className="note">{CONTROL_NOTE[control]} The clocks start after the first move.</p>
           <div className="row">
             <button className="btn primary" disabled={busy || !player} onClick={() => start(quickMatch)}>Quick match</button>
             <button className="btn" disabled={busy || !player} onClick={() => start(createRoom)}>Invite a friend</button>
           </div>
-          <p className="note">Quick match pairs you with the next person looking for the same game. An invite gives you a link to send.</p>
+          <p className="note">Quick match pairs you with the next person looking for the same game and clock. An invite gives you a link to send.</p>
           {error && <p className="err" role="alert">{error}</p>}
         </section>
         <section className="card reveal" style={{ "--i": 1 } as CSSProperties}>
@@ -107,10 +113,18 @@ function Table({ room, link, error, send }: { room: Room; link: Link; error: str
   const [copied, setCopied] = useState(false);
   const url = `${window.location.origin}${window.location.pathname}#/play/${room.code}`;
   const asked = room.players[you]?.rematch ?? false;
+  const left = useClock(room);
+  const theyOffer = room.draw_offer === 1 - you;
+  const [got, setGot] = useState(() => performance.now());
+  useEffect(() => setGot(performance.now()), [room]);
+  const awayFor = them && !them.online && room.status === "playing" ? them.away_s + (performance.now() - got) / 1000 : null;
+  const claimIn = awayFor === null ? null : Math.max(0, Math.ceil(room.abandon_after_s - awayFor));
+  const [, tick] = useState(0);
+  useEffect(() => { if (claimIn === null || claimIn <= 0) return; const t = window.setTimeout(() => tick((n) => n + 1), 1000); return () => window.clearTimeout(t); });
 
   const status = room.status === "waiting" ? (room.public ? "Looking for an opponent…" : "Waiting for your friend to open the link…")
     : room.status === "cancelled" ? "This invite was cancelled."
-    : room.status === "over" ? (room.winner === null ? "Draw" : room.winner === you ? (room.reason === "resign" ? `${them?.name} resigned. You won` : "You won") : room.reason === "resign" ? "You resigned" : `${them?.name} won`)
+    : room.status === "over" ? endText(room, you, them?.name ?? "Your opponent")
     : myTurn ? "Your move" : `${them?.name}'s move`;
   const copy = () => { void navigator.clipboard?.writeText(url).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }); };
 
@@ -140,12 +154,27 @@ function Table({ room, link, error, send }: { room: Room; link: Link; error: str
           <section className="card">
             <h2>Players</h2>
             <ul className="seats">
-              {room.players.map((p, i) => <SeatRow key={i} p={p} n={i as 0 | 1} you={you} game={room.game} turn={room.to_play === i} />)}
+              {room.players.map((p, i) => <SeatRow key={i} p={p} n={i as 0 | 1} you={you} game={room.game} turn={room.to_play === i} ms={left?.[i] ?? null} running={room.clock?.running === i} />)}
             </ul>
             {error && <p className="err" role="alert">{error}</p>}
             {link === "backup" && <p className="note">Using the backup connection: this browser or network blocks the live one, so moves can take a second to appear.</p>}
+            {theyOffer && room.status === "playing" && (
+              <div className="offer reveal">
+                <p className="offer-msg">{them?.name} offers a draw.</p>
+                <div className="row"><button className="btn primary" onClick={() => send({ type: "draw" })}>Accept draw</button><button className="btn" onClick={() => send({ type: "decline" })}>Decline</button></div>
+              </div>
+            )}
+            {awayFor !== null && (
+              <div className="offer reveal">
+                <p className="offer-msg">{them?.name} has disconnected.</p>
+                {claimIn !== null && claimIn > 0
+                  ? <p className="note flush">If they don't come back, you can claim the win in {claimIn} s.</p>
+                  : <div className="row"><button className="btn primary" onClick={() => send({ type: "claim" })}>Claim the win</button></div>}
+              </div>
+            )}
             {room.status === "playing" && (
               <div className="row">
+                {!confirm && !theyOffer && <button className="btn" disabled={room.draw_offer === you} onClick={() => send({ type: "draw" })}>{room.draw_offer === you ? "Draw offered" : "Offer a draw"}</button>}
                 {confirm
                   ? <><button className="btn danger" onClick={() => { send({ type: "resign" }); setConfirm(false); }}>Yes, resign</button><button className="btn" onClick={() => setConfirm(false)}>Keep playing</button></>
                   : <button className="btn" onClick={() => setConfirm(true)}>Resign</button>}
@@ -186,7 +215,7 @@ function WaitCard({ room, url, copied, copy }: { room: Room; url: string; copied
   );
 }
 
-function SeatRow({ p, n, you, game, turn }: { p: Seat | null; n: 0 | 1; you: 0 | 1; game: OnlineGame; turn: boolean }) {
+function SeatRow({ p, n, you, game, turn, ms, running }: { p: Seat | null; n: 0 | 1; you: 0 | 1; game: OnlineGame; turn: boolean; ms: number | null; running: boolean }) {
   const first = game === "tictactoe" ? (n === 0 ? "X, moves first" : "O") : (n === 0 ? "moves first" : "moves second");
   return (
     <li className={turn ? "turn" : ""}>
@@ -197,6 +226,7 @@ function SeatRow({ p, n, you, game, turn }: { p: Seat | null; n: 0 | 1; you: 0 |
         <b>{p ? p.name : "Waiting…"}{n === you && " (you)"}</b>
         <small>{first}{p?.guest ? " · guest" : ""}{p && !p.online ? " · disconnected" : ""}{p?.rematch && n !== you ? " · wants a rematch" : ""}</small>
       </span>
+      {ms !== null && <span className={`clock ${running ? "run" : ""} ${ms < 10_000 ? "low" : ""}`} aria-label={`${Math.ceil(ms / 1000)} seconds left`}>{fmt(ms)}</span>}
       {p && <i className={`dot ${p.online ? "on" : ""}`} title={p.online ? "Connected" : "Disconnected"} />}
     </li>
   );
@@ -217,4 +247,34 @@ function TttBoard({ moves, mine, enabled, onPlay }: { moves: number[]; mine: num
       ))}
     </div>
   );
+}
+
+function endText(room: Room, you: 0 | 1, them: string): string {
+  if (room.winner === null) return room.reason === "agreed" ? "Draw by agreement" : "Draw";
+  const won = room.winner === you;
+  switch (room.reason) {
+    case "resign": return won ? `${them} resigned. You won` : "You resigned";
+    case "time": return won ? `${them} ran out of time. You won` : "You ran out of time";
+    case "abandon": return won ? `${them} left the game. You won` : "You left the game, so it was awarded to your opponent";
+    default: return won ? "You won" : `${them} won`;
+  }
+}
+
+const fmt = (ms: number) => { const s = Math.ceil(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : ms < 10_000 ? (ms / 1000).toFixed(1) : `0:${String(s).padStart(2, "0")}`; };
+
+/** Each seat's time left, counting down from the server's figures since they arrived (the browser's own clock is
+ *  only used to measure the time since then, so a wrong system time does not matter). */
+function useClock(room: Room): [number, number] | null {
+  const [since, setSince] = useState(() => performance.now());
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => { const t = performance.now(); setSince(t); setNow(t); }, [room]);
+  const running = room.status === "playing" ? room.clock?.running ?? null : null;
+  useEffect(() => {
+    if (running === null) return;
+    const id = window.setInterval(() => setNow(performance.now()), 100);
+    return () => window.clearInterval(id);
+  }, [running, room]);
+  if (!room.clock) return null;
+  const spent = running === null ? 0 : now - since;
+  return [0, 1].map((s) => Math.max(0, room.clock!.left[s] - (s === running ? spent : 0))) as [number, number];
 }

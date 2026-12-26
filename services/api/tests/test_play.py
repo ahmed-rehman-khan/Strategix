@@ -152,3 +152,85 @@ def test_backup_connection_plays_a_whole_game_without_sockets() -> None:
         assert state(ws)["moves"] == [0]  # the socket player was told about every move as it happened
     _, h3 = guest()
     assert client.post(f"/play/rooms/{code}/act", json={"type": "resign"}, headers=h3).status_code == 409
+
+
+def test_clock_charges_thinking_time_adds_increment_and_expires() -> None:
+    from app.domain.multiplayer import clock as clocks
+    c = clocks.new("1+1")
+    assert c is not None and clocks.control_of(c) == "1+1" and clocks.new("none") is None
+    c = clocks.after_move(c, 0, now=100.0)  # first move is free; the opponent's clock starts
+    assert c["running"] == 1 and c["left"] == [60_000, 60_000]
+    c = clocks.after_move(c, 1, now=110.0)  # 10 s thinking, +1 s increment
+    assert c["left"][1] == 51_000 and c["running"] == 0
+    assert clocks.remaining(c, 0, 130.0) == 40_000 and clocks.expired(c, 130.0) is None
+    assert clocks.expired(c, 170.5) == 0
+    assert clocks.stop(c, 120.0)["left"][0] == 50_000
+
+
+def _started(game: str = "tictactoe", control: str = "none") -> tuple[str, dict[int, dict[str, str]], dict[int, str]]:
+    """A started room; returns its code and each seat's auth headers and token."""
+    t1, h1 = guest()
+    t2, h2 = guest()
+    code = client.post("/play/rooms", json={"game": game, "control": control}, headers=h1).json()["code"]
+    me = client.post(f"/play/rooms/{code}/join", headers=h2).json()["you"]
+    return code, {me: h2, 1 - me: h1}, {me: t2, 1 - me: t1}
+
+
+def test_losing_on_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.application import multiplayer as mp
+    code, h, _ = _started(control="1+1")
+    assert client.post(f"/play/rooms/{code}/act", json={"type": "move", "move": 4}, headers=h[0]).json()["clock"]["running"] == 1
+    real = mp.time.time
+    monkeypatch.setattr(mp.time, "time", lambda: real() + 61)
+    over = client.get(f"/play/rooms/{code}", headers=h[0]).json()
+    assert over["status"] == "over" and over["reason"] == "time" and over["winner"] == 0 and over["clock"]["left"][1] == 0
+    assert client.post(f"/play/rooms/{code}/act", json={"type": "move", "move": 0}, headers=h[1]).status_code == 409
+
+
+def test_draw_offer_is_declined_by_moving_and_can_be_accepted() -> None:
+    code, h, _ = _started()
+    act = lambda seat, body: client.post(f"/play/rooms/{code}/act", json=body, headers=h[seat]).json()  # noqa: E731
+    assert act(1, {"type": "draw"})["draw_offer"] == 1  # an offer can be made on the opponent's turn
+    assert act(0, {"type": "move", "move": 4})["draw_offer"] is None  # moving declines the offer
+    assert act(0, {"type": "draw"})["draw_offer"] == 0
+    assert act(1, {"type": "decline"})["draw_offer"] is None
+    act(1, {"type": "draw"})
+    end = act(0, {"type": "draw"})  # offering back accepts
+    assert end["status"] == "over" and end["reason"] == "agreed" and end["winner"] is None
+
+
+def test_claiming_a_win_needs_the_opponent_gone_long_enough() -> None:
+    import time
+    code, h, tokens = _started(game="connect4")
+    with client.websocket_connect(f"/play/ws/{code}") as ws:
+        ws.send_json({"type": "hello", "token": tokens[1]})
+        state(ws)
+        ws.close()
+    early = client.post(f"/play/rooms/{code}/act", json={"type": "claim"}, headers=h[0])
+    assert early.status_code == 409 and "45 s" in early.json()["detail"]
+    hub.left[(code, _pid(tokens[1]))] = time.monotonic() - 50
+    seen = client.get(f"/play/rooms/{code}", headers=h[0]).json()
+    assert seen["players"][1]["away_s"] >= 45 and not seen["players"][1]["online"]
+    won = client.post(f"/play/rooms/{code}/act", json={"type": "claim"}, headers=h[0]).json()
+    assert won["status"] == "over" and won["reason"] == "abandon" and won["winner"] == 0
+
+
+def _pid(token: str) -> str:
+    from app.infrastructure.security import read_token
+    pid = read_token(token)
+    assert pid
+    return pid
+
+
+def test_new_columns_are_added_to_existing_tables(tmp_path: Any) -> None:
+    from sqlalchemy import create_engine, inspect, text
+
+    from app.infrastructure.db import Base, add_missing_columns
+    eng = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    Base.metadata.create_all(eng)
+    with eng.begin() as conn:  # an older database: matches without the clock and draw columns
+        conn.execute(text("ALTER TABLE matches DROP COLUMN clock"))
+        conn.execute(text("ALTER TABLE matches DROP COLUMN draw_offer"))
+    assert sorted(add_missing_columns(eng)) == ["matches.clock", "matches.draw_offer"]
+    assert {"clock", "draw_offer"} <= {c["name"] for c in inspect(eng).get_columns("matches")}
+    assert add_missing_columns(eng) == []

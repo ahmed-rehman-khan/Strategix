@@ -21,7 +21,7 @@ class MatchError(ValueError):
 @dataclass(frozen=True)
 class Outcome:
     winner: int | None  # seat, or None for a draw
-    reason: Literal["line", "full", "resign"]
+    reason: Literal["line", "full", "resign", "time", "agreed", "abandon"]
 
 
 def replay(game: str, moves: Sequence[int]) -> Any:

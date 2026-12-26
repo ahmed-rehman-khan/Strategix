@@ -103,7 +103,9 @@ class Match(Base):
     seat1_id: Mapped[str | None] = mapped_column(ForeignKey("players.id"))
     moves: Mapped[list[int]] = mapped_column(JSON, default=list)
     winner: Mapped[int | None]  # seat; None with status "over" is a draw
-    reason: Mapped[str | None] = mapped_column(String(12))  # line | full | resign
+    reason: Mapped[str | None] = mapped_column(String(12))  # line | full | resign | time | agreed | abandon
+    draw_offer: Mapped[int | None]  # the seat offering a draw, until the other player answers or moves
+    clock: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # see domain.multiplayer.clock; None = no clock
     rematch_code: Mapped[str | None] = mapped_column(String(8))
     created_at: Mapped[datetime] = mapped_column(default=_now)
     updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)

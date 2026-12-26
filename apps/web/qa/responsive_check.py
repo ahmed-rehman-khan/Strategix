@@ -277,6 +277,7 @@ def online_flow(browser, tag: str, opts: dict) -> int:
     a, b = pages
     sub = lambda pg: pg.locator("p.sub").inner_text()  # noqa: E731
     try:
+        a.click("button[role='radio']:has-text('1 min')")  # with a clock
         a.click("button:has-text('Invite a friend')")
         a.wait_for_selector(".room-code", timeout=10000)
         problems += check(a, f"{tag}-online-invite")
@@ -291,6 +292,9 @@ def online_flow(browser, tag: str, opts: dict) -> int:
             pg.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=10000)
             pg.locator(".board .cell").nth(cell).click()
             pg.wait_for_function(f"document.querySelectorAll('.board .cell .mark').length === {i + 1}", timeout=10000)
+        if x.locator(".seats .clock").count() != 2 or x.locator(".seats .clock.run").count() != 1:
+            print(f"{tag:30s} CLOCKS NOT SHOWN")
+            problems += 1
         o.reload()  # reconnect: the board must come back from the server
         o.wait_for_function("document.querySelectorAll('.board .cell .mark').length === 4", timeout=15000)
         x.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=10000)
@@ -321,9 +325,15 @@ def online_flow(browser, tag: str, opts: dict) -> int:
         first.locator(".c4col").nth(3).click()
         for pg in (a, b):
             pg.wait_for_function("document.querySelectorAll('.c4 .disc').length === 1", timeout=10000)
-        a.wait_for_timeout(500)
-        a.screenshot(path=str(OUT / f"{tag}-online-c4.png"), full_page=True)
-        problems += check(a, f"{tag}-online-c4")
+        second = b if first is a else a
+        second.click("button:has-text('Offer a draw')")
+        first.wait_for_selector("button:has-text('Accept draw')", timeout=10000)
+        first.wait_for_timeout(500)
+        first.screenshot(path=str(OUT / f"{tag}-online-c4.png"), full_page=True)
+        problems += check(first, f"{tag}-online-c4")
+        first.click("button:has-text('Accept draw')")
+        for pg in (a, b):
+            pg.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Draw by agreement')", timeout=10000)
     except Exception as exc:  # noqa: BLE001
         for i, pg in enumerate(pages):
             pg.screenshot(path=str(OUT / f"{tag}-online-fail-{i}.png"), full_page=True)

@@ -3,14 +3,16 @@
 Socket protocol (JSON):
   client -> {"type": "hello", "token": "..."} first, within 10 s (the token is sent in a message, not the URL,
             so it never appears in access logs)
-  client -> {"type": "move", "move": n} | {"type": "resign"} | {"type": "rematch"} | {"type": "ping"}
+  client -> {"type": "move", "move": n} | "resign" | "draw" (offer or accept) | "decline" | "claim" | "rematch" | "ping"
   server -> {"type": "state", "room": {...}} to every connected player after any change
   server -> {"type": "error", "message": "..."} to the sender only; {"type": "pong"}
 The socket authenticates with a bearer token, not a cookie, so cross-site socket hijacking does not apply.
+When a browser cannot open the socket it uses the backup: GET /rooms/{code}?poll=true and POST /rooms/{code}/act.
 """
 import asyncio
 import time
 from collections import defaultdict
+from collections.abc import Callable, Coroutine
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
@@ -19,9 +21,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import current_player
 from app.application import multiplayer as mp
+from app.domain.multiplayer import clock as clocks
 from app.domain.multiplayer.match import GameName, MatchError
 from app.infrastructure.db import SessionLocal, get_db
-from app.infrastructure.models import Player
+from app.infrastructure.models import Match, Player
 from app.infrastructure.security import read_token
 
 router = APIRouter(prefix="/play", tags=["online"])
@@ -30,46 +33,78 @@ SEEN_SECONDS = 6  # a player on the backup (polling) connection counts as online
 
 
 class Hub:
-    """Who is connected to which room. Lives in memory: the API runs as one process, and a restart only drops the
-    connections (the games themselves are in the database, and clients reconnect)."""
+    """Who is connected to which room, and since when someone has been away. Lives in memory: the API runs as one
+    process, and a restart only drops the connections (the games are in the database, and clients reconnect)."""
 
     def __init__(self) -> None:
         self.rooms: dict[str, dict[WebSocket, str]] = defaultdict(dict)
         self.rematch: dict[str, set[str]] = defaultdict(set)
         self.seen: dict[tuple[str, str], float] = {}  # (room, player) -> last poll, for clients without a socket
+        self.left: dict[tuple[str, str], float] = {}  # (room, player) -> when their last socket closed
+        self.timers: dict[tuple[str, str], asyncio.Task[None]] = {}
+        self.started = time.monotonic()
 
     def online(self, code: str) -> set[str]:
         now = time.monotonic()
         polling = {pid for (c, pid), t in self.seen.items() if c == code and now - t < SEEN_SECONDS}
         return set(self.rooms.get(code, {}).values()) | polling
 
+    def is_online(self, code: str, player_id: str) -> bool:
+        return player_id in self.online(code)
+
+    def away(self, code: str) -> Callable[[str], float]:
+        """Seconds each player has been disconnected from this room (since the server started, if never seen)."""
+        def seconds(pid: str) -> float:
+            if pid in self.online(code):
+                return 0.0
+            marks = [t for t in (self.left.get((code, pid)), (self.seen[(code, pid)] + SEEN_SECONDS) if (code, pid) in self.seen else None) if t]
+            last = max(marks) if marks else self.started
+            return time.monotonic() - last
+        return seconds
+
+    def view(self, db: Session, m: Match, pid: str) -> dict[str, Any]:
+        return mp.view(db, m, pid, self.online(m.code), self.rematch.get(m.code), self.away(m.code))
+
     def saw(self, code: str, player_id: str) -> bool:
         """Note a poll. Returns True when the player was not counted as online just before, so others can be told."""
         was = player_id in self.online(code)
-        self.seen[(code, player_id)] = time.monotonic()
-        stale = [k for k, t in self.seen.items() if time.monotonic() - t > 10 * SEEN_SECONDS]
-        for k in stale:
+        now = time.monotonic()
+        self.seen[(code, player_id)] = now
+        for k in [k for k, t in self.seen.items() if now - t > 10 * SEEN_SECONDS]:
             del self.seen[k]
+        self.later((code, "seen"), SEEN_SECONDS + 0.5, lambda: self.broadcast(code))  # tell the others if polls stop
         return not was
-
-    def is_online(self, code: str, player_id: str) -> bool:
-        return player_id in self.online(code)
 
     def add(self, code: str, ws: WebSocket, player_id: str) -> None:
         self.rooms[code][ws] = player_id
 
     def remove(self, code: str, ws: WebSocket) -> None:
-        self.rooms.get(code, {}).pop(ws, None)
+        pid = self.rooms.get(code, {}).pop(ws, None)
+        if pid and pid not in self.rooms.get(code, {}).values():
+            self.left[(code, pid)] = time.monotonic()
         if not self.rooms.get(code):
             self.rooms.pop(code, None)
 
+    def later(self, key: tuple[str, str], delay: float, job: Callable[[], Coroutine[Any, Any, None]]) -> None:
+        """Run `job` after `delay` seconds, replacing any job already waiting under the same key."""
+        old = self.timers.pop(key, None)
+        if old:
+            old.cancel()
+
+        async def run() -> None:
+            await asyncio.sleep(delay)
+            self.timers.pop(key, None)
+            await job()
+        self.timers[key] = asyncio.get_running_loop().create_task(run())
+
     async def broadcast(self, code: str) -> None:
         conns = list(self.rooms.get(code, {}).items())
-        if not conns:
-            return
         with SessionLocal() as db:
-            m = mp.get(db, code)
-            views = {pid: mp.view(db, m, pid, self.online(code), self.rematch.get(code)) for _, pid in conns}
+            m = mp.get(db, code)  # applies an expired clock
+            views = {pid: self.view(db, m, pid) for _, pid in conns}
+            running = m.clock["running"] if m.status == "playing" and m.clock else None
+            if running is not None:  # wake up when the mover's time runs out, so everyone sees it at once
+                self.later((code, "clock"), clocks.remaining(m.clock, running, time.time()) / 1000 + 0.05, lambda: self.broadcast(code))  # type: ignore[arg-type]
         for ws, pid in conns:
             try:
                 await ws.send_json({"type": "state", "room": views[pid]})
@@ -78,10 +113,12 @@ class Hub:
 
 
 hub = Hub()
+Control = Literal["none", "1+1", "3+2", "5+3"]
 
 
 class NewRoom(BaseModel):
     game: GameName
+    control: Control = "none"
 
 
 def _refuse(exc: Exception) -> HTTPException:
@@ -91,7 +128,7 @@ def _refuse(exc: Exception) -> HTTPException:
 @router.post("/rooms")
 def create_room(body: NewRoom, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
     try:
-        return mp.view(db, mp.create(db, player, body.game), player.id)
+        return hub.view(db, mp.create(db, player, body.game, control=body.control), player.id)
     except MatchError as exc:
         raise _refuse(exc) from exc
 
@@ -99,11 +136,11 @@ def create_room(body: NewRoom, player: Player = Depends(current_player), db: Ses
 @router.post("/quick")
 async def quick(body: NewRoom, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
     try:
-        m = mp.quick_match(db, player, body.game, hub.is_online)
+        m = mp.quick_match(db, player, body.game, hub.is_online, body.control)
     except MatchError as exc:
         raise _refuse(exc) from exc
     await hub.broadcast(m.code)
-    return mp.view(db, m, player.id, hub.online(m.code))
+    return hub.view(db, m, player.id)
 
 
 @router.get("/rooms/{code}")
@@ -116,17 +153,17 @@ async def room(code: str, poll: bool = False, player: Player = Depends(current_p
         raise _refuse(exc) from exc
     if poll and mp.seat_of(m, player.id) is not None and hub.saw(m.code, player.id):
         await hub.broadcast(m.code)
-    return mp.view(db, m, player.id, hub.online(m.code), hub.rematch.get(m.code))
+    return hub.view(db, m, player.id)
 
 
 class Action(BaseModel):
-    type: Literal["move", "resign", "rematch"]
+    type: Literal["move", "resign", "draw", "decline", "claim", "rematch"]
     move: int | None = None
 
 
 @router.post("/rooms/{code}/act")
 async def act(code: str, body: Action, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
-    """The backup connection's way to move, resign or ask for a rematch; the same checks as the socket."""
+    """The backup connection's way to send what the socket would; the same checks."""
     try:
         m = mp.get(db, code)
         if mp.seat_of(m, player.id) is None:
@@ -137,7 +174,7 @@ async def act(code: str, body: Action, player: Player = Depends(current_player),
         raise _refuse(exc) from exc
     await hub.broadcast(m.code)
     db.expire_all()
-    return mp.view(db, mp.get(db, m.code), player.id, hub.online(m.code), hub.rematch.get(m.code))
+    return hub.view(db, mp.get(db, m.code), player.id)
 
 
 @router.post("/rooms/{code}/join")
@@ -147,7 +184,7 @@ async def join(code: str, player: Player = Depends(current_player), db: Session 
     except (MatchError, LookupError) as exc:
         raise _refuse(exc) from exc
     await hub.broadcast(m.code)
-    return mp.view(db, m, player.id, hub.online(m.code))
+    return hub.view(db, m, player.id)
 
 
 @router.post("/rooms/{code}/cancel")
@@ -157,12 +194,12 @@ async def cancel(code: str, player: Player = Depends(current_player), db: Sessio
     except (MatchError, LookupError) as exc:
         raise _refuse(exc) from exc
     await hub.broadcast(m.code)
-    return mp.view(db, m, player.id)
+    return hub.view(db, m, player.id)
 
 
 @router.get("/mine")
 def mine(player: Player = Depends(current_player), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    return [mp.view(db, m, player.id, hub.online(m.code)) for m in mp.active(db, player)]
+    return [hub.view(db, m, player.id) for m in mp.active(db, player)]
 
 
 async def _hello(ws: WebSocket, code: str) -> tuple[str, str] | None:
@@ -187,8 +224,8 @@ async def _hello(ws: WebSocket, code: str) -> tuple[str, str] | None:
         return m.code, pid
 
 
-def _act(code: str, pid: str, msg: dict[str, Any]) -> bool:
-    """Apply one message. Returns True when the room changed and everyone needs the new state."""
+def _act(code: str, pid: str, msg: dict[str, Any]) -> None:
+    """Apply one request from a player; raises MatchError when the referee refuses it."""
     kind = msg.get("type")
     with SessionLocal() as db:
         player = db.get(Player, pid)
@@ -200,6 +237,15 @@ def _act(code: str, pid: str, msg: dict[str, Any]) -> bool:
             mp.move(db, player, code, msg["move"])
         elif kind == "resign":
             mp.give_up(db, player, code)
+        elif kind == "draw":
+            mp.offer_draw(db, player, code)
+        elif kind == "decline":
+            mp.decline_draw(db, player, code)
+        elif kind == "claim":
+            m = mp.get(db, code)
+            seat = mp.seat_of(m, pid)
+            other = m.seat1_id if seat == 0 else m.seat0_id
+            mp.claim(db, player, code, hub.away(code)(other) if other else 0.0)
         elif kind == "rematch":
             m = mp.get(db, code)
             if m.status != "over":
@@ -210,7 +256,6 @@ def _act(code: str, pid: str, msg: dict[str, Any]) -> bool:
                 hub.rematch.pop(code, None)
         else:
             raise MatchError("Unknown request.")
-    return True
 
 
 @router.websocket("/ws/{code}")
@@ -232,12 +277,11 @@ async def room_socket(ws: WebSocket, code: str) -> None:
                 await ws.send_json({"type": "pong"})
                 continue
             try:
-                changed = _act(code, pid, msg)
+                _act(code, pid, msg)
             except (MatchError, LookupError) as exc:
                 await ws.send_json({"type": "error", "message": str(exc)})
                 continue
-            if changed:
-                await hub.broadcast(code)
+            await hub.broadcast(code)
     except (WebSocketDisconnect, ValueError):
         pass
     finally:

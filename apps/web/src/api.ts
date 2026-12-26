@@ -287,7 +287,9 @@ export const testLlm = () => request<LlmTest>("/admin/llm-test", { method: "POST
 
 // ---- Online play ----
 export type OnlineGame = "tictactoe" | "connect4";
-export interface Seat { seat: 0 | 1; name: string; guest: boolean; online: boolean; rematch: boolean }
+export interface Seat { seat: 0 | 1; name: string; guest: boolean; online: boolean; away_s: number; rematch: boolean }
+export type Control = "none" | "1+1" | "3+2" | "5+3";
+export type RoomAction = { type: "move"; move: number } | { type: "resign" | "draw" | "decline" | "claim" | "rematch" };
 export interface Room {
   code: string;
   game: OnlineGame;
@@ -299,13 +301,16 @@ export interface Room {
   moves: number[];
   to_play: 0 | 1 | null;
   winner: 0 | 1 | null;
-  reason: "line" | "full" | "resign" | null;
+  reason: "line" | "full" | "resign" | "time" | "agreed" | "abandon" | null;
+  draw_offer: 0 | 1 | null;
+  clock: { control: Control; left: [number, number]; running: 0 | 1 | null } | null;
+  abandon_after_s: number;
   rematch_code: string | null;
 }
-export const createRoom = (game: OnlineGame) => request<Room>("/play/rooms", post({ game }));
-export const quickMatch = (game: OnlineGame) => request<Room>("/play/quick", post({ game }));
+export const createRoom = (game: OnlineGame, control: Control = "none") => request<Room>("/play/rooms", post({ game, control }));
+export const quickMatch = (game: OnlineGame, control: Control = "none") => request<Room>("/play/quick", post({ game, control }));
 export const fetchRoom = (code: string, poll = false) => request<Room>(`/play/rooms/${encodeURIComponent(code)}${poll ? "?poll=true" : ""}`);
-export const actInRoom = (code: string, action: { type: "move"; move: number } | { type: "resign" } | { type: "rematch" }) =>
+export const actInRoom = (code: string, action: RoomAction) =>
   request<Room>(`/play/rooms/${encodeURIComponent(code)}/act`, post(action));
 export const joinRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}/join`, post({}));
 export const cancelRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}/cancel`, post({}));
