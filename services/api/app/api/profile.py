@@ -4,6 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_player
+from app.application.achievements import achievements
 from app.application.analysis import analyse_later
 from app.application.profile import player_records
 from app.domain.modelling.profile import adaptive, build_profile, model_report
@@ -12,6 +13,11 @@ from app.infrastructure.models import Player
 
 router = APIRouter(prefix="/profile", tags=["profile"])
 GameId = Literal["tictactoe", "connect4"]
+
+
+@router.get("/achievements")
+def my_achievements(player: Player = Depends(current_player), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    return achievements(db, player)
 
 
 @router.get("")

@@ -1,3 +1,4 @@
+import { Achievements } from "../components/Achievements";
 import { useEffect, useState } from "react";
 import {
   fetchAdaptive, fetchPlayerModels, fetchProfile,
@@ -457,6 +458,7 @@ export default function Profile() {
                 <div className="kpi"><b>{data.a.challenge.toFixed(0)}</b><span>Adaptive challenge</span></div>
               </div>
             )}
+            <Achievements index={1} />
             <div className="mlgrid">
               {m && <StyleCard p={p} models={m} />}
               {p.markov && <MarkovCard p={p} />}

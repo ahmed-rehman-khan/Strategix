@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_player
@@ -24,7 +25,7 @@ from app.application import multiplayer as mp
 from app.domain.multiplayer import clock as clocks
 from app.domain.multiplayer.match import GameName, MatchError
 from app.infrastructure.db import SessionLocal, get_db
-from app.infrastructure.models import Match, Player
+from app.infrastructure.models import Match, Player, Rating
 from app.infrastructure.security import read_token
 
 router = APIRouter(prefix="/play", tags=["online"])
@@ -42,7 +43,6 @@ class Hub:
         self.seen: dict[tuple[str, str], float] = {}  # (room, player) -> last poll, for clients without a socket
         self.left: dict[tuple[str, str], float] = {}  # (room, player) -> when their last socket closed
         self.timers: dict[tuple[str, str], asyncio.Task[None]] = {}
-        self.started = time.monotonic()
 
     def online(self, code: str) -> set[str]:
         now = time.monotonic()
@@ -58,8 +58,10 @@ class Hub:
             if pid in self.online(code):
                 return 0.0
             marks = [t for t in (self.left.get((code, pid)), (self.seen[(code, pid)] + SEEN_SECONDS) if (code, pid) in self.seen else None) if t]
-            last = max(marks) if marks else self.started
-            return time.monotonic() - last
+            if not marks:  # never seen in this room since the server started: count from the moment we first notice
+                self.left[(code, pid)] = time.monotonic()
+                return 0.0
+            return time.monotonic() - max(marks)
         return seconds
 
     def view(self, db: Session, m: Match, pid: str) -> dict[str, Any]:
@@ -195,6 +197,16 @@ async def cancel(code: str, player: Player = Depends(current_player), db: Sessio
         raise _refuse(exc) from exc
     await hub.broadcast(m.code)
     return hub.view(db, m, player.id)
+
+
+@router.get("/leaderboard")
+def leaderboard(game: GameName, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The top 20 rated players for one game, and where the caller stands."""
+    rows = db.execute(select(Rating, Player.display_name).join(Player, Player.id == Rating.player_id)
+                      .where(Rating.game == game, Rating.games > 0).order_by(Rating.rating.desc(), Rating.games.desc())).all()
+    entries = [{"rank": i + 1, "name": name, "rating": r.rating, "peak": r.peak, "games": r.games, "wins": r.wins, "draws": r.draws,
+                "losses": r.losses, "you": r.player_id == player.id} for i, (r, name) in enumerate(rows)]
+    return {"top": entries[:20], "you": next((e for e in entries if e["you"]), None), "guest": player.email is None}
 
 
 @router.get("/mine")

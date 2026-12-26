@@ -19,6 +19,9 @@ const tone = (l: string) => (l === "best" || l === "good" ? "var(--good)" : l ==
 const word = (p: number) => (p >= 0.9 ? "winning" : p >= 0.65 ? "better" : p >= 0.35 ? "level" : p >= 0.1 ? "worse" : "lost");
 const mover = (m: MoveReview) => (m.by === "human" ? [m.p_before, m.p_after] : [1 - m.p_before, 1 - m.p_after]);
 
+/** Who the other side was: "The AI", or the opponent's name for an online game (label "Online · name"). */
+const opponent = (g: { agent: string; label: string }) => (g.agent === "online" ? g.label.replace(/^Online · /, "") : "The AI");
+
 function Accuracy({ value }: { value: number }) {
   const v = useCountUp(value);
   return <p className="why">{v.toFixed(1)}% accuracy</p>;
@@ -55,7 +58,7 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
           </section>
         ))}
       </div>
-      <GameReportCard gameId={g.id} stored={review.report} index={2} />
+      {g.agent !== "online" && <GameReportCard gameId={g.id} stored={review.report} index={2} />}
       <section className="card reveal" style={{ "--i": 3 } as CSSProperties}>
         <h2>Your chances over the game</h2>
         <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Your chance of winning after each move, with best play from both sides">
@@ -77,7 +80,7 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
             {review.critical.map((ply) => {
               const m = review.moves[ply];
               const [b, a] = mover(m);
-              return <li key={ply}><button className="link" onClick={() => onStep(ply + 1)}>Move {ply + 1}</button> {m.by === "human" ? "You" : "The AI"} played {where(m.cell)} instead of {where(m.best)}, dropping from {word(b)} to {word(a)}.</li>;
+              return <li key={ply}><button className="link" onClick={() => onStep(ply + 1)}>Move {ply + 1}</button> {m.by === "human" ? "You" : opponent(g)} played {where(m.cell)} instead of {where(m.best)}, dropping from {word(b)} to {word(a)}.</li>;
             })}
           </ul>
         )}
@@ -89,7 +92,7 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
                 const [b, a] = mover(m);
                 return (
                   <tr key={m.ply} className={m.ply + 1 === step ? "sel" : ""} onClick={() => onStep(m.ply + 1)}>
-                    <td>{m.ply + 1}</td><td>{m.by === "human" ? "You" : "AI"}</td><td>{where(m.cell)}</td>
+                    <td>{m.ply + 1}</td><td>{m.by === "human" ? "You" : g.agent === "online" ? opponent(g) : "AI"}</td><td>{where(m.cell)}</td>
                     <td><span className={`chip ${m.label}`}>{LABEL[m.label]}</span></td>
                     <td>{Math.round(b * 100)}% → {Math.round(a * 100)}%</td><td>{m.best === m.cell || m.label === "forced" ? "" : where(m.best)}</td>
                   </tr>

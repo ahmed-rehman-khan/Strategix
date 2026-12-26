@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
-import { cancelRoom, createRoom, fetchRoom, joinRoom, myRooms, quickMatch, type Control, type OnlineGame, type Room, type Seat } from "../api";
+import { cancelRoom, createRoom, fetchRoom, joinRoom, myRooms, quickMatch, type BoardEntry, type Control, type OnlineGame, type Room, type Seat, fetchLeaderboard } from "../api";
 import { C4Board, buildGrid, findFour } from "../components/C4Board";
 import { Mark } from "../components/Mark";
 import { Seg } from "../components/Seg";
@@ -59,8 +59,9 @@ function Lobby() {
             <button className="btn" type="submit" disabled={!typed.trim()}>Join</button>
           </form>
         </section>
+        <Leaderboard index={2} />
         {rooms && rooms.length > 0 && (
-          <section className="card reveal" style={{ "--i": 2 } as CSSProperties}>
+          <section className="card reveal" style={{ "--i": 3 } as CSSProperties}>
             <h2>Your open games</h2>
             <ul className="room-list">
               {rooms.map((r) => {
@@ -117,10 +118,11 @@ function Table({ room, link, error, send }: { room: Room; link: Link; error: str
   const theyOffer = room.draw_offer === 1 - you;
   const [got, setGot] = useState(() => performance.now());
   useEffect(() => setGot(performance.now()), [room]);
-  const awayFor = them && !them.online && room.status === "playing" ? them.away_s + (performance.now() - got) / 1000 : null;
+  const awayRaw = them && !them.online && room.status === "playing" ? them.away_s + (performance.now() - got) / 1000 : null;
+  const awayFor = awayRaw !== null && awayRaw >= 3 ? awayRaw : null; // a quick reload is not worth a warning
   const claimIn = awayFor === null ? null : Math.max(0, Math.ceil(room.abandon_after_s - awayFor));
   const [, tick] = useState(0);
-  useEffect(() => { if (claimIn === null || claimIn <= 0) return; const t = window.setTimeout(() => tick((n) => n + 1), 1000); return () => window.clearTimeout(t); });
+  useEffect(() => { if (awayRaw === null || (claimIn !== null && claimIn <= 0)) return; const t = window.setTimeout(() => tick((n) => n + 1), 1000); return () => window.clearTimeout(t); });
 
   const status = room.status === "waiting" ? (room.public ? "Looking for an opponent…" : "Waiting for your friend to open the link…")
     : room.status === "cancelled" ? "This invite was cancelled."
@@ -130,8 +132,8 @@ function Table({ room, link, error, send }: { room: Room; link: Link; error: str
 
   return (
     <>
-      <h1>Online · {NAME[room.game]}</h1>
-      <p className="sub" aria-live="polite">{status}{!usable(link) && <span className="link-state"> · Reconnecting…</span>}</p>
+      <div className="between"><h1>Online · {NAME[room.game]}</h1>{room.status !== "waiting" && <span className="chip">{room.rated ? "Rated" : "Casual"}{room.clock ? ` · ${CONTROLS.find((c) => c.id === room.clock!.control)?.label}` : ""}</span>}</div>
+      <p className="sub" aria-live="polite">{status}{room.rating_change && <span className="rating-change"> · rating {signed(room.rating_change.delta[you])} → {room.rating_change.after[you]}</span>}{!usable(link) && <span className="link-state"> · Reconnecting…</span>}</p>
       {room.status === "waiting" ? (
         <div className="stack online-wait">
           <WaitCard room={room} url={url} copied={copied} copy={copy} />
@@ -277,4 +279,35 @@ function useClock(room: Room): [number, number] | null {
   if (!room.clock) return null;
   const spent = running === null ? 0 : now - since;
   return [0, 1].map((s) => Math.max(0, room.clock!.left[s] - (s === running ? spent : 0))) as [number, number];
+}
+
+const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+
+function Leaderboard({ index }: { index: number }) {
+  const [game, setGame] = useState<OnlineGame>("connect4");
+  const [data, setData] = useState<{ top: BoardEntry[]; you: BoardEntry | null; guest: boolean } | null>(null);
+  const player = usePlayer();
+  useEffect(() => { if (player) { setData(null); fetchLeaderboard(game).then(setData).catch(() => setData({ top: [], you: null, guest: false })); } }, [game, player]);
+  const youShown = data?.top.some((e) => e.you);
+  return (
+    <section className="card reveal" style={{ "--i": index } as CSSProperties}>
+      <h2>Leaderboard</h2>
+      <Seg label="Leaderboard game" value={game} options={GAMES} onChange={setGame} />
+      {!data ? <div className="skeleton" style={{ height: 120, marginTop: 12 }} aria-busy="true" /> : data.top.length === 0 ? (
+        <p className="note">No rated {NAME[game]} games yet. Games between two players with accounts are rated.</p>
+      ) : (
+        <div className="scroll">
+          <table className="tbl dense static board-table">
+            <thead><tr><th>#</th><th>Player</th><th>Rating</th><th>Games</th><th>W–D–L</th></tr></thead>
+            <tbody>
+              {[...data.top, ...(data.you && !youShown ? [data.you] : [])].map((e) => (
+                <tr key={e.rank} className={e.you ? "sel" : ""}><td>{e.rank}</td><td>{e.name}{e.you ? " (you)" : ""}</td><td>{e.rating}</td><td>{e.games}</td><td>{e.wins}–{e.draws}–{e.losses}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="note">{data?.guest ? "You are playing as a guest: create an account to get a rating. Games against a guest are casual." : "Everyone starts at 1200. A rating moves faster over your first 10 games."}</p>
+    </section>
+  );
 }

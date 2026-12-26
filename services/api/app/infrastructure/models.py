@@ -106,6 +106,22 @@ class Match(Base):
     reason: Mapped[str | None] = mapped_column(String(12))  # line | full | resign | time | agreed | abandon
     draw_offer: Mapped[int | None]  # the seat offering a draw, until the other player answers or moves
     clock: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # see domain.multiplayer.clock; None = no clock
+    rated: Mapped[bool | None]  # both players had accounts when the game started
+    rating_change: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # {"delta": [d0, d1], "after": [r0, r1]}
     rematch_code: Mapped[str | None] = mapped_column(String(8))
     created_at: Mapped[datetime] = mapped_column(default=_now)
+    updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)
+
+
+class Rating(Base):
+    """A registered player's Elo rating for one game, from rated online games."""
+    __tablename__ = "ratings"
+    player_id: Mapped[str] = mapped_column(ForeignKey("players.id"), primary_key=True)
+    game: Mapped[str] = mapped_column(String(20), primary_key=True)
+    rating: Mapped[int] = mapped_column(default=1200)
+    peak: Mapped[int] = mapped_column(default=1200)
+    games: Mapped[int] = mapped_column(default=0)
+    wins: Mapped[int] = mapped_column(default=0)
+    draws: Mapped[int] = mapped_column(default=0)
+    losses: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)

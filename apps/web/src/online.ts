@@ -9,7 +9,15 @@ const PING_MS = 25_000;
 const MAX_WAIT_MS = 10_000;
 const FAILS_BEFORE_BACKUP = 2; // socket attempts that never got a reply before switching to polling
 const POLL_MS = 1200;
-const FORCE_BACKUP = (() => { try { return localStorage.getItem("online.transport") === "poll"; } catch { return false; } })(); // for testing
+const BLOCKED_KEY = "online.blockedAt";
+const REMEMBER_MS = 24 * 3600_000;
+/** Start on the backup straight away when this browser failed to open the socket within the last day (no waiting
+ *  for two failed attempts on every page), or when a test asks for it. */
+const startOnBackup = () => {
+  try {
+    return localStorage.getItem("online.transport") === "poll" || Date.now() - Number(localStorage.getItem(BLOCKED_KEY) ?? 0) < REMEMBER_MS;
+  } catch { return false; }
+};
 
 export const usable = (l: Link) => l === "open" || l === "backup";
 
@@ -33,21 +41,23 @@ export function useRoomSocket(code: string, enabled: boolean) {
     let retry: number | undefined;
     let ping: number | undefined;
     let poll: number | undefined;
+    let everOpen = false; // until the first room state arrives, a failed attempt is still "connecting", not "retrying"
 
-    const startBackup = () => {
+    const startBackup = (remember: boolean) => {
       backup.current = true;
+      if (remember) { try { localStorage.setItem(BLOCKED_KEY, String(Date.now())); } catch { /* storage unavailable */ } }
       setLink("backup");
       const tick = () => {
         fetchRoom(code, true)
-          .then((r) => { if (!stopped) { setRoom(r); setLink("backup"); } })
-          .catch((e: Error) => { if (!stopped) { if (/No game/.test(e.message)) { stopped = true; setFatal(e.message); } else setLink("retrying"); } })
+          .then((r) => { if (!stopped) { everOpen = true; setRoom(r); setLink("backup"); } })
+          .catch((e: Error) => { if (!stopped) { if (/No game/.test(e.message)) { stopped = true; setFatal(e.message); } else if (everOpen) setLink("retrying"); } })
           .finally(() => { if (!stopped) poll = window.setTimeout(tick, POLL_MS); });
       };
       tick();
     };
 
     const open = () => {
-      setLink(tries === 0 ? "connecting" : "retrying");
+      setLink(everOpen ? "retrying" : "connecting");
       const s = new WebSocket(roomSocketUrl(code));
       let heard = false;
       ws.current = s;
@@ -58,19 +68,19 @@ export function useRoomSocket(code: string, enabled: boolean) {
       s.onmessage = (e) => {
         heard = true;
         const msg = JSON.parse(String(e.data)) as { type: string; room?: Room; message?: string; fatal?: boolean };
-        if (msg.type === "state" && msg.room) { tries = 0; fails = 0; setLink("open"); setRoom(msg.room); setError(null); }
+        if (msg.type === "state" && msg.room) { tries = 0; fails = 0; everOpen = true; setLink("open"); setRoom(msg.room); setError(null); }
         else if (msg.type === "error") { if (msg.fatal) { stopped = true; setFatal(msg.message ?? "Could not open the game."); } else setError(msg.message ?? null); }
       };
       s.onclose = () => {
         window.clearInterval(ping);
         if (ws.current === s) ws.current = null;
         if (stopped) { setLink("closed"); return; }
-        if (!heard && ++fails >= FAILS_BEFORE_BACKUP) { startBackup(); return; }
-        setLink("retrying");
+        if (!heard && ++fails >= FAILS_BEFORE_BACKUP) { startBackup(true); return; }
+        setLink(everOpen ? "retrying" : "connecting");
         retry = window.setTimeout(open, Math.min(MAX_WAIT_MS, 1000 * 2 ** tries++));
       };
     };
-    if (FORCE_BACKUP) startBackup(); else open();
+    if (startOnBackup()) startBackup(false); else open();
     // Phones suspend background tabs; reconnect at once when the page is shown again.
     const wake = () => { if (document.visibilityState === "visible" && !ws.current && !stopped && !backup.current) { window.clearTimeout(retry); tries = 0; open(); } };
     document.addEventListener("visibilitychange", wake);

@@ -414,3 +414,13 @@ select.input { appearance: auto; }
 .clock.run { color: var(--text); background: var(--bg); } .clock.run.low { color: var(--bad); }
 .offer { margin-top: .9rem; padding: .7rem .8rem; border-radius: 12px; background: var(--panel-2); } .offer .row { margin-top: .6rem; }
 .offer-msg { margin: 0; font-weight: 600; }
+.badges { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .6rem; }
+.badges li { display: flex; gap: .7rem; align-items: flex-start; padding: .65rem .75rem; border-radius: 12px; background: var(--panel-2); color: var(--muted); transition: background-color .25s ease; }
+.badges li .who small { white-space: normal; }
+.badges li.done { color: var(--text); }
+.badge-dot { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1.5px dashed var(--line-strong); font-size: .8rem; font-weight: 700; }
+.badges li.done .badge-dot { border: 0; background: var(--accent); color: var(--on-accent); }
+.meter { display: block; height: 4px; margin-top: .45rem; border-radius: 4px; background: var(--line); overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent); transition: width .4s ease; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rating-change { color: var(--text); font-weight: 600; }
+.board-table td:first-child, .board-table th:first-child { width: 2.5rem; }

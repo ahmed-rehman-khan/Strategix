@@ -62,7 +62,7 @@ def real_players(game: str) -> list[dict[str, Any]]:
 
     out: dict[str, dict[str, Any]] = {}
     with SessionLocal() as db:
-        for g in db.scalars(select(Game).where(Game.game == game).order_by(Game.created_at)):
+        for g in db.scalars(select(Game).where(Game.game == game, Game.agent != "online").order_by(Game.created_at)):
             moves = [(m.by, m.cell) for m in g.moves]
             cached = db.get(Analysis, g.id)
             rev = cached.data if cached else review(game, moves)

@@ -304,6 +304,9 @@ def online_flow(browser, tag: str, opts: dict) -> int:
         o.wait_for_timeout(500)
         o.screenshot(path=str(OUT / f"{tag}-online-over.png"), full_page=True)
         problems += check(o, f"{tag}-online-over")
+        if "Casual" not in x.locator("h1 + .chip, .between .chip").first.inner_text():
+            print(f"{tag:30s} RATED/CASUAL CHIP MISSING")
+            problems += 1
         x.click("button:has-text('Play again')")
         o.wait_for_selector("button:has-text('Accept rematch')", timeout=10000)
         o.click("button:has-text('Accept rematch')")
@@ -312,9 +315,15 @@ def online_flow(browser, tag: str, opts: dict) -> int:
         if "Your move" not in sub(o):
             print(f"{tag:30s} REMATCH DID NOT SWAP WHO MOVES FIRST")
             problems += 1
+        x.goto(f"{WEB}/#/history")  # the finished online game is in History, under the opponent's name
+        x.wait_for_function("document.body.innerText.includes('Online ·')", timeout=20000)
+        x.goto(f"{WEB}/#/profile")
+        x.wait_for_selector(".badges li.done", timeout=15000)  # "First game" and "First online win"
+        x.screenshot(path=str(OUT / f"{tag}-achievements.png"), full_page=True)
+        problems += check(x, f"{tag}-achievements")
         for pg in (a, b):
             pg.goto(f"{WEB}/#/play")
-            pg.click("button[role='radio']:has-text('Connect Four')")
+            pg.click(".online-lobby .card:first-child button[role='radio']:has-text('Connect Four')")
         a.click("button:has-text('Quick match')")
         a.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Looking')", timeout=10000)
         b.click("button:has-text('Quick match')")

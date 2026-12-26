@@ -305,6 +305,8 @@ export interface Room {
   draw_offer: 0 | 1 | null;
   clock: { control: Control; left: [number, number]; running: 0 | 1 | null } | null;
   abandon_after_s: number;
+  rated: boolean;
+  rating_change: { delta: [number, number]; after: [number, number] } | null;
   rematch_code: string | null;
 }
 export const createRoom = (game: OnlineGame, control: Control = "none") => request<Room>("/play/rooms", post({ game, control }));
@@ -315,6 +317,10 @@ export const actInRoom = (code: string, action: RoomAction) =>
 export const joinRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}/join`, post({}));
 export const cancelRoom = (code: string) => request<Room>(`/play/rooms/${encodeURIComponent(code)}/cancel`, post({}));
 export const myRooms = () => request<Room[]>("/play/mine");
+export interface BoardEntry { rank: number; name: string; rating: number; peak: number; games: number; wins: number; draws: number; losses: number; you: boolean }
+export const fetchLeaderboard = (game: OnlineGame) => request<{ top: BoardEntry[]; you: BoardEntry | null; guest: boolean }>(`/play/leaderboard?game=${game}`);
+export interface Achievement { id: string; title: string; how: string; done: boolean; progress?: [number, number] }
+export const fetchAchievements = () => request<Achievement[]>("/profile/achievements");
 /** The room's socket address: the API base with http(s) swapped for ws(s); same origin when no base is set. */
 export const roomSocketUrl = (code: string) =>
   `${(BASE || window.location.origin).replace(/^http/, "ws")}/play/ws/${encodeURIComponent(code)}`;

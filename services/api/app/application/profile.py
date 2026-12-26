@@ -17,7 +17,7 @@ ON_DEMAND = {"tictactoe": 5, "connect4": 0}
 
 def player_records(db: Session, player_id: str, game: str) -> tuple[list[GameRecord], list[str]]:
     """The player's most recent games of one kind (oldest first) and the ids of those still awaiting analysis."""
-    rows = list(db.scalars(select(Game).where(Game.player_id == player_id, Game.game == game)
+    rows = list(db.scalars(select(Game).where(Game.player_id == player_id, Game.game == game, Game.agent != "online")
                            .order_by(Game.created_at.desc()).limit(MAX_GAMES)))
     budget, out = ON_DEMAND[game], []
     pending: list[str] = []

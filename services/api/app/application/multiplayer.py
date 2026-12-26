@@ -14,14 +14,15 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.domain.multiplayer import clock as clocks
+from app.domain.multiplayer import elo
 from app.domain.multiplayer.match import MatchError, Outcome, play, resign, to_play
-from app.infrastructure.models import Match, Player
+from app.infrastructure.models import Game, Match, Move, Player, Rating
 
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L: codes are read aloud and typed on phones
 CODE_LENGTH = 6
 OPEN = ("waiting", "playing")
 MAX_WAITING = 5  # open invites per player, so nobody can fill the table with empty rooms
-ABANDON_SECONDS = 45  # how long an opponent must stay disconnected before the other player may claim the win
+ABANDON_SECONDS = 10  # how long an opponent must stay disconnected before the other player may claim the win
 
 
 def _code(db: Session) -> str:
@@ -67,6 +68,8 @@ def join(db: Session, player: Player, code: str) -> Match:
         raise MatchError("This game already has two players." if m.status != "cancelled" else "This invite was cancelled.")
     first, second = (m.host_id, player.id) if random.random() < 0.5 else (player.id, m.host_id)
     m.seat0_id, m.seat1_id, m.status = first, second, "playing"
+    host = db.get(Player, m.host_id)
+    m.rated = player.email is not None and host is not None and host.email is not None
     db.commit()
     return m
 
@@ -95,9 +98,51 @@ def cancel(db: Session, player: Player, code: str) -> Match:
     return m
 
 
-def _finish(m: Match, outcome: Outcome, now: float) -> None:
+def _finish(db: Session, m: Match, outcome: Outcome, now: float) -> None:
+    """End the game: freeze the clocks, update ratings if it was rated, and add it to both players' history."""
     m.status, m.winner, m.reason, m.draw_offer = "over", outcome.winner, outcome.reason, None
     m.clock = clocks.stop(m.clock, now)
+    if m.rated:
+        _rate(db, m)
+    _to_history(db, m)
+
+
+def _score(m: Match, seat: int) -> float:
+    return 0.5 if m.winner is None else 1.0 if m.winner == seat else 0.0
+
+
+def rating_of(db: Session, player_id: str, game: str) -> Rating:
+    r = db.get(Rating, (player_id, game))
+    if r is None:
+        r = Rating(player_id=player_id, game=game, rating=elo.START, peak=elo.START, games=0, wins=0, draws=0, losses=0)
+        db.add(r)
+    return r
+
+
+def _rate(db: Session, m: Match) -> None:
+    a, b = rating_of(db, m.seat0_id, m.game), rating_of(db, m.seat1_id, m.game)  # type: ignore[arg-type]
+    before = (a.rating, b.rating)
+    a.rating, b.rating = elo.update(a.rating, b.rating, _score(m, 0), a.games, b.games)
+    for r, seat in ((a, 0), (b, 1)):
+        s = _score(m, seat)
+        r.games += 1
+        r.wins, r.draws, r.losses = r.wins + (s == 1), r.draws + (s == 0.5), r.losses + (s == 0)
+        r.peak = max(r.peak, r.rating)
+    m.rating_change = {"delta": [a.rating - before[0], b.rating - before[1]], "after": [a.rating, b.rating]}
+
+
+def _to_history(db: Session, m: Match) -> None:
+    """Save the game in each player's History, from their side: their moves are "human", the opponent's "ai" (the
+    column's name predates online play; the History page shows the opponent's name for online games)."""
+    if not m.moves:
+        return  # resigned or abandoned before anyone moved: nothing to replay
+    for seat, pid in ((0, m.seat0_id), (1, m.seat1_id)):
+        other = db.get(Player, m.seat1_id if seat == 0 else m.seat0_id)
+        s = _score(m, seat)
+        g = Game(player_id=pid, game=m.game, agent="online", label=f"Online · {other.display_name if other else 'opponent'}"[:60],
+                 human_mark=seat + 1, result="win" if s == 1 else "draw" if s == 0.5 else "loss")
+        g.moves = [Move(ply=i, by="human" if i % 2 == seat else "ai", cell=c) for i, c in enumerate(m.moves)]
+        db.add(g)
 
 
 def check_time(db: Session, m: Match, now: float | None = None) -> bool:
@@ -106,7 +151,7 @@ def check_time(db: Session, m: Match, now: float | None = None) -> bool:
     seat = clocks.expired(m.clock, now) if m.status == "playing" else None
     if seat is None:
         return False
-    _finish(m, Outcome(1 - seat, "time"), now)
+    _finish(db, m, Outcome(1 - seat, "time"), now)
     db.commit()
     return True
 
@@ -121,14 +166,14 @@ def move(db: Session, player: Player, code: str, cell: int) -> Match:
     if m.draw_offer is not None and m.draw_offer != seat:
         m.draw_offer = None  # moving instead of answering declines the offer
     if outcome:
-        _finish(m, outcome, now)
+        _finish(db, m, outcome, now)
     db.commit()
     return m
 
 
 def give_up(db: Session, player: Player, code: str) -> Match:
     m = get(db, code)
-    _finish(m, resign(m.game, m.moves, _playing_seat(m, player)), time.time())
+    _finish(db, m, resign(m.game, m.moves, _playing_seat(m, player)), time.time())
     db.commit()
     return m
 
@@ -138,7 +183,7 @@ def offer_draw(db: Session, player: Player, code: str) -> Match:
     m = get(db, code)
     seat = _playing_seat(m, player)
     if m.draw_offer == 1 - seat:
-        _finish(m, Outcome(None, "agreed"), time.time())
+        _finish(db, m, Outcome(None, "agreed"), time.time())
     elif m.draw_offer is None:
         m.draw_offer = seat
     db.commit()
@@ -160,7 +205,7 @@ def claim(db: Session, player: Player, code: str, opponent_away_s: float) -> Mat
     seat = _playing_seat(m, player)
     if opponent_away_s < ABANDON_SECONDS:
         raise MatchError(f"Your opponent may still come back. You can claim the win after {ABANDON_SECONDS} s away.")
-    _finish(m, Outcome(seat, "abandon"), time.time())
+    _finish(db, m, Outcome(seat, "abandon"), time.time())
     db.commit()
     return m
 
@@ -170,7 +215,7 @@ def rematch(db: Session, m: Match) -> Match:
     if m.rematch_code:
         return get(db, m.rematch_code)
     new = Match(code=_code(db), game=m.game, public=False, host_id=m.host_id, seat0_id=m.seat1_id, seat1_id=m.seat0_id,
-                status="playing", moves=[], clock=clocks.new(clocks.control_of(m.clock)))
+                status="playing", moves=[], clock=clocks.new(clocks.control_of(m.clock)), rated=m.rated)
     db.add(new)
     m.rematch_code = new.code
     db.commit()
@@ -213,4 +258,4 @@ def view(db: Session, m: Match, viewer_id: str, online: set[str] | None = None, 
     return {"code": m.code, "game": m.game, "public": m.public, "status": m.status, "you": seat_of(m, viewer_id),
             "host": m.host_id == viewer_id, "players": [seat(m.seat0_id, 0), seat(m.seat1_id, 1)], "moves": m.moves,
             "to_play": to_play(m.game, m.moves) if m.status == "playing" else None, "winner": m.winner, "reason": m.reason,
-            "draw_offer": m.draw_offer, "clock": clock, "abandon_after_s": ABANDON_SECONDS, "rematch_code": m.rematch_code}
+            "draw_offer": m.draw_offer, "clock": clock, "rated": bool(m.rated), "rating_change": m.rating_change, "abandon_after_s": ABANDON_SECONDS, "rematch_code": m.rematch_code}

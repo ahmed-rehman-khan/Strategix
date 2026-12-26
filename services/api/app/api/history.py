@@ -116,7 +116,7 @@ def list_games(limit: int = 50, player: Player = Depends(current_player), db: Se
 def decisions(limit: int = 300, game: str | None = None, player: Player = Depends(current_player),
               db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     """Every AI move the player has faced, newest first, with the position the AI saw before moving."""
-    stmt = select(Game).where(Game.player_id == player.id).order_by(Game.created_at.desc()).limit(100)
+    stmt = select(Game).where(Game.player_id == player.id, Game.agent != "online").order_by(Game.created_at.desc()).limit(100)
     out: list[dict[str, Any]] = []
     for g in db.scalars(stmt):
         if game and g.game != game:
@@ -140,7 +140,7 @@ def decisions(limit: int = 300, game: str | None = None, player: Player = Depend
 
 @router.get("/stats")
 def stats(player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
-    games = list(db.scalars(select(Game).where(Game.player_id == player.id)))
+    games = list(db.scalars(select(Game).where(Game.player_id == player.id, Game.agent != "online")))  # results against the AI
     def tally(rows: list[Game]) -> dict[str, int]:
         return {"games": len(rows), "wins": sum(g.result == "win" for g in rows),
                 "draws": sum(g.result == "draw" for g in rows), "losses": sum(g.result == "loss" for g in rows)}
@@ -166,6 +166,8 @@ def written_report(game_id: str, request: Request, player: Player = Depends(curr
     g = db.get(Game, game_id)
     if g is None or g.player_id != player.id:
         raise HTTPException(404, "Game not found.")
+    if g.agent == "online":
+        raise HTTPException(409, "Written reports are for games against the AI; the move-by-move review works for online games.")
     return game_report(db, g, client_id(request))
 
 

@@ -207,10 +207,10 @@ def test_claiming_a_win_needs_the_opponent_gone_long_enough() -> None:
         state(ws)
         ws.close()
     early = client.post(f"/play/rooms/{code}/act", json={"type": "claim"}, headers=h[0])
-    assert early.status_code == 409 and "45 s" in early.json()["detail"]
-    hub.left[(code, _pid(tokens[1]))] = time.monotonic() - 50
+    assert early.status_code == 409 and "10 s" in early.json()["detail"]
+    hub.left[(code, _pid(tokens[1]))] = time.monotonic() - 15
     seen = client.get(f"/play/rooms/{code}", headers=h[0]).json()
-    assert seen["players"][1]["away_s"] >= 45 and not seen["players"][1]["online"]
+    assert seen["players"][1]["away_s"] >= 10 and not seen["players"][1]["online"]
     won = client.post(f"/play/rooms/{code}/act", json={"type": "claim"}, headers=h[0]).json()
     assert won["status"] == "over" and won["reason"] == "abandon" and won["winner"] == 0
 
@@ -234,3 +234,53 @@ def test_new_columns_are_added_to_existing_tables(tmp_path: Any) -> None:
     assert sorted(add_missing_columns(eng)) == ["matches.clock", "matches.draw_offer"]
     assert {"clock", "draw_offer"} <= {c["name"] for c in inspect(eng).get_columns("matches")}
     assert add_missing_columns(eng) == []
+
+
+def _account() -> dict[str, str]:
+    import uuid
+    g = client.post("/auth/guest").json()["token"]
+    n = uuid.uuid4().hex[:8]
+    t = client.post("/auth/register", json={"username": f"p{n}", "email": f"{n}@example.com", "password": "correct horse 1"},
+                    headers={"Authorization": f"Bearer {g}"}).json()["token"]
+    return {"Authorization": f"Bearer {t}"}
+
+
+def _play_out(h1: dict[str, str], h2: dict[str, str], control: str = "none") -> tuple[str, int]:
+    """h1 hosts, h2 joins; whoever moves first wins the top row. Returns the code and the winner's seat."""
+    code = client.post("/play/rooms", json={"game": "tictactoe", "control": control}, headers=h1).json()["code"]
+    me = client.post(f"/play/rooms/{code}/join", headers=h2).json()["you"]
+    h = {me: h2, 1 - me: h1}
+    for i, cell in enumerate([0, 3, 1, 4, 2]):
+        client.post(f"/play/rooms/{code}/act", json={"type": "move", "move": cell}, headers=h[i % 2])
+    return code, 0
+
+
+def test_rated_games_move_ratings_and_fill_history_and_leaderboard() -> None:
+    a, b = _account(), _account()
+    code, _ = _play_out(a, b, control="1+1")
+    end = client.get(f"/play/rooms/{code}", headers=a).json()
+    assert end["rated"] and sorted(end["rating_change"]["delta"]) == [-20, 20] and sorted(end["rating_change"]["after"]) == [1180, 1220]
+    winner = a if end["you"] == end["winner"] else b
+    loser = b if winner is a else a
+    board = client.get("/play/leaderboard?game=tictactoe", headers=winner).json()
+    assert board["you"]["rating"] == 1220 and board["you"]["wins"] == 1 and not board["guest"]
+    assert client.get("/play/leaderboard?game=tictactoe", headers=loser).json()["you"]["rating"] == 1180
+    # Both players get the game in History, from their own side; it stays out of the results against the AI.
+    games = client.get("/history", headers=winner).json()
+    assert games[0]["agent"] == "online" and games[0]["result"] == "win" and games[0]["label"].startswith("Online · ")
+    assert client.get("/history", headers=loser).json()[0]["result"] == "loss"
+    assert client.get("/history/stats", headers=winner).json()["games"] == 0
+    assert client.post(f"/history/{games[0]['id']}/report", headers=winner).status_code == 409
+    assert client.get(f"/history/{games[0]['id']}/analysis", headers=winner).status_code == 200  # the review works
+    done = {x["id"] for x in client.get("/profile/achievements", headers=winner).json() if x["done"]}
+    assert {"first-game", "online-win", "clock-win"} <= done and "online-ten" not in done
+
+
+def test_games_with_a_guest_are_not_rated() -> None:
+    _, g = guest()
+    code, _ = _play_out(_account(), g)
+    end = client.get(f"/play/rooms/{code}", headers=g).json()
+    assert end["status"] == "over" and not end["rated"] and end["rating_change"] is None
+    assert client.get("/play/leaderboard?game=tictactoe", headers=g).json()["guest"] is True
+    regular = next(x for x in client.get("/profile/achievements", headers=g).json() if x["id"] == "online-ten")
+    assert regular["progress"] == [1, 10]
