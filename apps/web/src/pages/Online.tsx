@@ -93,7 +93,7 @@ function RoomPage({ code }: { code: string }) {
     return <><h1>Play online</h1><p className="sub">{problem}</p><a className="btn" href="#/play">Back to the lobby</a></>;
   }
   if (!room || room.you === null) {
-    return <><h1>Play online</h1><p className="sub" aria-live="polite">Opening the game…</p><div className="card skeleton" style={{ height: 320 }} aria-busy="true" /></>;
+    return <><h1>Play online</h1><p className="sub" aria-live="polite">{link === "retrying" ? "Can't reach the live game connection. Retrying… If this lasts, a firewall, antivirus or VPN may be blocking WebSockets." : "Opening the game…"}</p><div className="card skeleton" style={{ height: 320 }} aria-busy="true" /></>;
   }
   return <Table room={room} link={link} error={error} send={send} />;
 }
