@@ -1,5 +1,6 @@
+import { ChessBoard } from "../components/ChessBoard";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { fetchGame, fetchHistory, fetchReview, fetchStats, type GameDetail, type GameSummary, type MoveReview, type Review, type Stats } from "../api";
+import { chessReplay, fetchGame, fetchHistory, fetchReview, fetchStats, type ChessFrame, type GameDetail, type GameSummary, type MoveReview, type Review, type Stats } from "../api";
 import { buildGrid, C4Board } from "../components/C4Board";
 import { placeName } from "../components/Coach";
 import { GameReportCard } from "../components/GameReportCard";
@@ -44,7 +45,7 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
   const sx = (i: number) => L + (i / n) * (W - L - R);
   const sy = (p: number) => T + (1 - p) * (H - T - B);
   const pts = [review.moves[0].p_before, ...review.moves.map((m) => m.p_after)];
-  const where = (c: number) => placeName(g.game, c);
+  const where = (c: number) => placeName(g.game as "tictactoe" | "connect4", c);
   return (
     <div className="stack">
       <div className={`play review-row ${g.game === "connect4" ? "c4play" : ""}`}>
@@ -106,6 +107,51 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
   );
 }
 
+const GAME_NAME = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four", chess: "Chess" } as const;
+
+function ChessReplay({ g, step, setStep, onBack }: { g: GameDetail; step: number; setStep: (n: number) => void; onBack: () => void }) {
+  const [frames, setFrames] = useState<ChessFrame[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { chessReplay(g.moves.map((m) => m.cell)).then(setFrames).catch(() => setFailed(true)); }, [g]);
+  const n = g.moves.length;
+  const f = frames?.[step];
+  const cur = step > 0 ? g.moves[step - 1] : null;
+  const pairs = frames ? Array.from({ length: Math.ceil(n / 2) }, (_, i) => [i * 2 + 1, i * 2 + 2]) : [];
+  return (
+    <>
+      <div className="between"><h1>Replay</h1><button className="btn" onClick={onBack}>Back to history</button></div>
+      <p className="sub">{g.label} · {RESULT[g.result]} · {new Date(g.created_at).toLocaleString()}</p>
+      <div className="play c4play chess-play">
+        <div className="stage">
+          {f ? <ChessBoard board={f.board} mine={g.human_mark === 1 ? 1 : -1} last={f.from === null ? null : { from: f.from, to: f.to }} check={f.check} turn={(step % 2) as 0 | 1} />
+            : <div className="chess skeleton" aria-busy="true" />}
+          {failed && <p className="err">Could not rebuild this game.</p>}
+        </div>
+        <div className="side-cards">
+          <section className="card">
+            <h2>Move {step} of {n}{f?.san ? ` · ${f.san}` : ""}</h2>
+            <input className="range" type="range" min={0} max={n} value={step} onChange={(e) => setStep(Number(e.target.value))} aria-label="Move" />
+            <div className="row">
+              <button className="btn" onClick={() => setStep(Math.max(0, step - 1))} disabled={step === 0}>Previous</button>
+              <button className="btn" onClick={() => setStep(Math.min(n, step + 1))} disabled={step === n}>Next</button>
+            </div>
+            <p className="note">{!cur ? "The starting position." : cur.by === "human" ? "Your move." : `${opponent(g)}'s move${cur.nodes ? `, after searching ${cur.nodes.toLocaleString()} positions` : ""}.`} The move-by-move chess review is coming in the next update.</p>
+          </section>
+          <section className="card">
+            <h2>Moves</h2>
+            <ol className="san-list">{pairs.map(([w, b]) => (
+              <li key={w}>
+                <button className={`link ${step === w ? "on" : ""}`} onClick={() => setStep(w)}>{frames?.[w]?.san}</button>
+                {b <= n ? <button className={`link ${step === b ? "on" : ""}`} onClick={() => setStep(b)}>{frames?.[b]?.san}</button> : <span />}
+              </li>
+            ))}</ol>
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function Replay({ id, ply, auto, onBack }: { id: string; ply?: number; auto?: boolean; onBack: () => void }) {
   const [g, setG] = useState<GameDetail | null>(null);
   const [step, setStep] = useState(0);
@@ -128,13 +174,14 @@ function Replay({ id, ply, auto, onBack }: { id: string; ply?: number; auto?: bo
     return () => window.removeEventListener("keydown", on);
   }, [n]);
   if (!g) return <p className="note">Loading…</p>;
+  if (g.game === "chess") return <ChessReplay g={g} step={step} setStep={setStep} onBack={onBack} />;
 
   const board = Array<number>(9).fill(0);
   g.moves.slice(0, step).forEach((m, i) => { board[m.cell] = i % 2 === 0 ? 1 : 2; });
   const cur = step > 0 ? g.moves[step - 1] : null;
   const mv = review && step > 0 ? review.moves[step - 1] : undefined;
   const bestCell = mv && mv.best !== mv.cell && mv.label !== "forced" ? mv.best : null;
-  const where = (c: number) => placeName(g.game, c);
+  const where = (c: number) => placeName(g.game as "tictactoe" | "connect4", c);
 
   return (
     <>
@@ -218,7 +265,7 @@ export default function History() {
               {games.map((g) => (
                 <li key={g.id} className="entry">
                   <span className={`chip ${g.result}`}>{RESULT[g.result]}</span>
-                  <div><b>{g.label}</b><p className="stat">{g.game === "connect4" ? "Connect Four" : "Tic-Tac-Toe"} · {new Date(g.created_at).toLocaleString()} · {g.moves} moves</p></div>
+                  <div><b>{g.label}</b><p className="stat">{GAME_NAME[g.game]} · {new Date(g.created_at).toLocaleString()} · {g.moves} moves</p></div>
                   <button className="btn" onClick={() => setOpen({ id: g.id })}>Replay</button>
                 </li>
               ))}

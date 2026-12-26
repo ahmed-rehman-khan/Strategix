@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 WEB, API = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/")
 OUT = Path(sys.argv[3] if len(sys.argv) > 3 else "qa-screenshots")
 OUT.mkdir(parents=True, exist_ok=True)
-ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena", "/profile", "/agents", "/play"]
+ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena", "/profile", "/agents", "/play", "/chess"]
 VIEWPORTS = {"phone": (390, 844), "tablet": (820, 1180), "desktop": (1280, 800)}
 OVERFLOW = """() => {
   const w = document.documentElement.clientWidth, bad = [];
@@ -260,6 +260,35 @@ def agents_flow(page, tag: str) -> int:
     return bad
 
 
+def chess_flow(page, tag: str) -> int:
+    """Play three moves against the Easy engine by clicking pieces and squares, resign, then replay the game."""
+    try:
+        page.goto(f"{WEB}/#/chess")
+        page.click("button[role='radio']:has-text('Easy')")
+        page.wait_for_selector(".chess .sq.can", timeout=15000)
+        for i in range(3):
+            page.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=20000)
+            page.locator(".chess .sq.can").first.click()
+            page.locator(".chess .sq.target").first.click()
+            page.wait_for_function(f"document.querySelectorAll('.san-list li span').length >= {2 * (i + 1)} && "
+                                   f"[...document.querySelectorAll('.san-list li span')].filter(s => s.textContent).length >= {2 * (i + 1)}", timeout=20000)
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(OUT / f"{tag}-chess.png"), full_page=True)
+        bad = check(page, f"{tag}-chess")
+        page.click("button:has-text('Resign')")
+        page.click("button:has-text('Yes, resign')")
+        page.wait_for_selector("button:has-text('Replay game'):not([disabled])", timeout=10000)
+        page.click("button:has-text('Replay game')")
+        page.wait_for_selector(".chess .pc", timeout=15000)
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(OUT / f"{tag}-chess-replay.png"), full_page=True)
+        return bad + check(page, f"{tag}-chess-replay")
+    except Exception as exc:  # noqa: BLE001
+        page.screenshot(path=str(OUT / f"{tag}-chess-fail.png"), full_page=True)
+        print(f"{tag:30s} CHESS FLOW FAILED: {str(exc).splitlines()[0][:160]}")
+        return 1
+
+
 def online_flow(browser, tag: str, opts: dict) -> int:
     """Two separate guests play each other: an invite link game of Tic-Tac-Toe (with a reload mid-game to test
     reconnecting, then a rematch), and a Connect Four quick match."""
@@ -406,6 +435,7 @@ def main() -> int:
             problems += agents_flow(page, name)
             problems += admin_flow(page, name)
             problems += online_flow(browser, name, opts)
+            problems += chess_flow(page, name)
             for e in dict.fromkeys(errors):
                 print(f"{name:8s} ERROR {e}")
             problems += len(set(errors))

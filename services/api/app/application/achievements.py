@@ -43,6 +43,8 @@ ACHIEVEMENTS = [
                 lambda f: _beat(f, "connect4", ("· medium", "· hard", "· medium · learned eval", "· hard · learned eval"))),
     Achievement("c4-hard", "Giant slayer", "Beat the Connect Four AI on Hard.",
                 lambda f: _beat(f, "connect4", ("· hard", "· hard · learned eval"))),
+    Achievement("chess-medium", "Checkmate", "Beat the chess engine on Medium or Hard.",
+                lambda f: _beat(f, "chess", ("· medium", "· hard"))),
     Achievement("online-win", "First online win", "Win a game against another person.", lambda f: any(g.result == "win" for g in _online(f))),
     Achievement("online-ten", "Regular", "Play 10 online games.", lambda f: len(_online(f)) >= 10, lambda f: (min(len(_online(f)), 10), 10)),
     Achievement("clock-win", "Beat the clock", "Win an online game played with a clock.",

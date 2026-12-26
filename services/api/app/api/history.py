@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import client_id, current_player
 from app.application.analysis import analyse_later, analyse_on_save_enabled, ensure_analysis
 from app.application.coach import current_report, game_report
+from app.domain.games.chess import Position
 from app.domain.games.connect4 import ConnectFour
 from app.domain.games.tictactoe import TicTacToe, winner
 from app.infrastructure.db import get_db
@@ -39,6 +40,18 @@ class RecordC4(BaseModel):
     label: str = Field(max_length=60)
     human_mark: Literal[1, 2]
     moves: list[MoveIn] = Field(min_length=7, max_length=42)
+
+
+class ChessMoveIn(MoveIn):
+    cell: int = Field(ge=0, le=5 * 4096)  # from*64 + to + promotion*4096
+
+
+class RecordChess(BaseModel):
+    agent: Literal["search"]
+    label: str = Field(max_length=60)
+    human_mark: Literal[1, 2]  # 1 = the player had white
+    moves: list[ChessMoveIn] = Field(min_length=1, max_length=600)
+    resigned: bool = False  # the player gave up before the end
 
 
 class SummaryOut(BaseModel):
@@ -106,6 +119,27 @@ def record_connect4(body: RecordC4, background: BackgroundTasks, player: Player 
     return _summary(stored)
 
 
+@router.post("/chess", response_model=SummaryOut)
+def record_chess(body: RecordChess, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> SummaryOut:
+    """Store a chess game after replaying it with the real rules: finished, or resigned by the player."""
+    p = Position.start()
+    human_side = 0 if body.human_mark == 1 else 1
+    for m in body.moves:
+        expected = "human" if p.turn == human_side else "ai"
+        if m.by != expected or m.cell not in p.legal_moves():
+            raise HTTPException(422, "The move list is not a legal game.")
+        p.make(m.cell)
+    out = p.outcome()
+    if out is None and not body.resigned:
+        raise HTTPException(422, "The game is not finished.")
+    result = "loss" if out is None else "draw" if out[1] is None else "win" if out[1] == human_side else "loss"
+    stored = Game(player_id=player.id, game="chess", agent=body.agent, label=body.label, human_mark=body.human_mark, result=result,
+                  moves=[Move(ply=i, **m.model_dump()) for i, m in enumerate(body.moves)])
+    db.add(stored)
+    db.commit()
+    return _summary(stored)
+
+
 @router.get("", response_model=list[SummaryOut])
 def list_games(limit: int = 50, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> list[SummaryOut]:
     rows = db.scalars(select(Game).where(Game.player_id == player.id).order_by(Game.created_at.desc()).limit(min(limit, 200)))
@@ -116,7 +150,7 @@ def list_games(limit: int = 50, player: Player = Depends(current_player), db: Se
 def decisions(limit: int = 300, game: str | None = None, player: Player = Depends(current_player),
               db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     """Every AI move the player has faced, newest first, with the position the AI saw before moving."""
-    stmt = select(Game).where(Game.player_id == player.id, Game.agent != "online").order_by(Game.created_at.desc()).limit(100)
+    stmt = select(Game).where(Game.player_id == player.id, Game.agent != "online", Game.game != "chess").order_by(Game.created_at.desc()).limit(100)
     out: list[dict[str, Any]] = []
     for g in db.scalars(stmt):
         if game and g.game != game:
@@ -154,6 +188,8 @@ def game_analysis(game_id: str, player: Player = Depends(current_player), db: Se
     g = db.get(Game, game_id)
     if g is None or g.player_id != player.id:
         raise HTTPException(404, "Game not found.")
+    if g.game == "chess":
+        raise HTTPException(409, "The chess review is coming in the next update.")
     data = ensure_analysis(db, g)
     report = current_report(data)
     return {**{k: v for k, v in data.items() if k != "report"}, **({"report": report} if report else {})}
@@ -166,6 +202,8 @@ def written_report(game_id: str, request: Request, player: Player = Depends(curr
     g = db.get(Game, game_id)
     if g is None or g.player_id != player.id:
         raise HTTPException(404, "Game not found.")
+    if g.game == "chess":
+        raise HTTPException(409, "The chess review is coming in the next update.")
     if g.agent == "online":
         raise HTTPException(409, "Written reports are for games against the AI; the move-by-move review works for online games.")
     return game_report(db, g, client_id(request))

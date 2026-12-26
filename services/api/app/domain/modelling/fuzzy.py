@@ -109,5 +109,8 @@ def engine_settings(game: str, challenge: float) -> dict[str, Any]:
     if game == "tictactoe":
         depth: int | None = 1 if c < 30 else 2 if c < 55 else 4 if c < 75 else None
         return {"depth": depth, "epsilon": round(0.5 * slack, 3)}
+    if game == "chess":  # pure-Python search: 1 to 4 plies (plus captures) keeps a reply within about two seconds
+        depth = 1 if c < 30 else 2 if c < 55 else 3 if c < 80 else 4
+        return {"depth": depth, "epsilon": round(0.3 * slack, 3)}
     depth = 2 if c < 25 else 3 if c < 45 else 4 if c < 65 else 5 if c < 85 else 6
     return {"depth": depth, "epsilon": round(0.35 * slack, 3)}

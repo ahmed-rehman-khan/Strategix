@@ -84,7 +84,7 @@ export interface MoveLog {
   scores?: Record<string, number>;
 }
 export interface StoredMove { ply: number; by: "human" | "ai"; cell: number; value: number | null; reason: string | null; nodes: number; time_ms: number; scores: Record<string, number> | null }
-export interface GameSummary { id: string; game: "tictactoe" | "connect4"; created_at: string; agent: string; label: string; human_mark: 1 | 2; result: "win" | "loss" | "draw"; moves: number }
+export interface GameSummary { id: string; game: "tictactoe" | "connect4" | "chess"; created_at: string; agent: string; label: string; human_mark: 1 | 2; result: "win" | "loss" | "draw"; moves: number }
 export interface GameDetail extends Omit<GameSummary, "moves"> { moves: StoredMove[] }
 interface Tally { games: number; wins: number; draws: number; losses: number }
 export interface Stats extends Tally { by_agent: (Tally & { label: string })[] }
@@ -324,3 +324,22 @@ export const fetchAchievements = () => request<Achievement[]>("/profile/achievem
 /** The room's socket address: the API base with http(s) swapped for ws(s); same origin when no base is set. */
 export const roomSocketUrl = (code: string) =>
   `${(BASE || window.location.origin).replace(/^http/, "ws")}/play/ws/${encodeURIComponent(code)}`;
+
+// ---- Chess ----
+export interface ChessLegal { move: number; from: number; to: number; promo: number; uci: string; san: string }
+export interface ChessView {
+  board: number[]; // a1 first; white positive (1 pawn .. 6 king), black negative
+  turn: 0 | 1;
+  fen: string;
+  check: boolean;
+  legal: ChessLegal[];
+  outcome: { reason: "checkmate" | "stalemate" | "material" | "repetition" | "fifty"; winner: 0 | 1 | null; text: string } | null;
+}
+export type ChessLevel = "easy" | "medium" | "hard";
+export interface ChessReply { move: number; san: string; uci: string; value: number; depth: number; nodes: number; time_ms: number; reason: string; position: ChessView }
+export interface ChessFrame { board: number[]; san: string | null; check: boolean; from: number | null; to: number | null }
+export const chessPosition = (moves: number[]) => request<ChessView>("/games/chess/position", post({ moves }));
+export const chessMove = (moves: number[], level: ChessLevel) => request<ChessReply>("/games/chess/move", post({ moves, level }));
+export const chessReplay = (moves: number[]) => request<ChessFrame[]>("/games/chess/replay", post({ moves }));
+export const recordChess = (body: { agent: "search"; label: string; human_mark: 1 | 2; moves: MoveLog[]; resigned?: boolean }) =>
+  request<GameSummary>("/history/chess", post(body));

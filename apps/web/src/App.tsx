@@ -14,6 +14,7 @@ import Profile from "./pages/Profile";
 import Agents from "./pages/Agents";
 import Admin from "./pages/Admin";
 import Online from "./pages/Online";
+import Chess from "./pages/Chess";
 import { useSettings } from "./settings";
 import SettingsPanel from "./components/SettingsPanel";
 import { Icon, type IconName } from "./components/Icon";
@@ -90,7 +91,7 @@ export default function App() {
         </div>
         <nav className="nav" aria-label="Main" onClick={() => setNavOpen(false)}>
           <p className="grp">Play</p>
-          <a className="item" href="#/" aria-current={["/", "/tictactoe", "/connect4"].includes(route) ? "page" : undefined}>
+          <a className="item" href="#/" aria-current={["/", "/tictactoe", "/connect4", "/chess"].includes(route) ? "page" : undefined}>
             <Icon name="play" />Games
           </a>
           <a className="item" href="#/play" aria-current={route.startsWith("/play") ? "page" : undefined}><Icon name="users" />Play online</a>
@@ -143,7 +144,7 @@ export default function App() {
           </button>
         </div>
       </aside>
-      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/lab" ? <Lab /> : route === "/ml" ? <MlLab /> : route === "/arena" ? <Arena /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : route === "/profile" ? <Profile /> : route === "/agents" ? <Agents /> : route === "/admin" ? <Admin /> : route === "/play" || route.startsWith("/play/") ? <Online code={route.split("/")[2] || null} /> : <Home />}</main>
+      <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/chess" ? <Chess /> : route === "/lab" ? <Lab /> : route === "/ml" ? <MlLab /> : route === "/arena" ? <Arena /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : route === "/profile" ? <Profile /> : route === "/agents" ? <Agents /> : route === "/admin" ? <Admin /> : route === "/play" || route.startsWith("/play/") ? <Online code={route.split("/")[2] || null} /> : <Home />}</main>
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
