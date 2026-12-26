@@ -130,7 +130,7 @@ export default function Chess() {
             {error && <p className="err" role="alert">{error} {!humanTurn && !over && <button className="link" onClick={() => void aiTurn(log, gen.current)}>Retry</button>}</p>}
           </section>
           <section className="card">
-            <h2>Moves</h2>
+            <h2>Moves <span className="chip">You: {human === 1 ? "White" : "Black"}</span></h2>
             {pairs.length === 0 ? <p className="note flush">{human === 1 ? "You have white: make the first move." : "The engine has white and moves first."}</p> : (
               <ol className="san-list">{pairs.map(([w, b], i) => <li key={i}><span>{w}</span><span>{b ?? ""}</span></li>)}</ol>
             )}

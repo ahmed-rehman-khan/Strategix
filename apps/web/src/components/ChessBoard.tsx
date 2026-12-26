@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import type { ChessLegal } from "../api";
+import { ChessPiece } from "./ChessPiece";
 
-// Filled glyphs for both sides (coloured by CSS); U+FE0E asks for the text form, not an emoji, on phones.
-const GLYPH: Record<number, string> = { 1: "♟\uFE0E", 2: "♞\uFE0E", 3: "♝\uFE0E", 4: "♜\uFE0E", 5: "♛\uFE0E", 6: "♚\uFE0E" };
 const NAME: Record<number, string> = { 1: "pawn", 2: "knight", 3: "bishop", 4: "rook", 5: "queen", 6: "king" };
 const PROMOS = [5, 4, 3, 2];
 export const squareName = (s: number) => "abcdefgh"[s & 7] + String((s >> 3) + 1);
 
 /** A chess board. `board` lists the 64 squares from a1 (white pieces positive). `mine` is the player's colour
- *  (1 white, -1 black): their pieces are drawn in the player colour and the board is turned so they sit at the
- *  bottom. With `legal` and `onMove` it is playable: pick a piece, then a highlighted square. */
+ *  (1 white, -1 black): the board is turned so their pieces sit at the bottom. Pieces are drawn white and black,
+ *  as chess players expect, rather than in the site's player and AI colours. With `legal` and `onMove` it is playable: pick a piece, then a highlighted square. */
 export function ChessBoard(p: {
   board: number[];
   mine: 1 | -1;
@@ -58,7 +57,7 @@ export function ChessBoard(p: {
           const label = `${squareName(s)}${v ? `, ${side === 1 ? "white" : "black"} ${NAME[Math.abs(v)]}` : ""}`;
           return (
             <button key={s} className={cls} onClick={() => click(s)} disabled={!playable} aria-label={label} aria-pressed={sel === s}>
-              {v !== 0 && <span className={`pc ${side === p.mine ? "h" : "a"}`} aria-hidden="true">{GLYPH[Math.abs(v)]}</span>}
+              {v !== 0 && <ChessPiece kind={Math.abs(v)} white={side === 1} />}
               {(s & 7) === (p.mine === 1 ? 0 : 7) && <i className="rank" aria-hidden="true">{(s >> 3) + 1}</i>}
               {(s >> 3) === (p.mine === 1 ? 0 : 7) && <i className="file" aria-hidden="true">{"abcdefgh"[s & 7]}</i>}
             </button>
@@ -71,7 +70,7 @@ export function ChessBoard(p: {
           <div className="row">
             {PROMOS.map((k) => {
               const m = promo.find((x) => x.promo === k)!;
-              return <button key={k} className="btn" onClick={() => { setPromo(null); setSel(null); p.onMove!(m.move); }} aria-label={NAME[k]}><span className="pc h">{GLYPH[k]}</span></button>;
+              return <button key={k} className="btn" onClick={() => { setPromo(null); setSel(null); p.onMove!(m.move); }} aria-label={NAME[k]}><ChessPiece kind={k} white={p.mine === 1} /></button>;
             })}
             <button className="btn" onClick={() => setPromo(null)}>Cancel</button>
           </div>
