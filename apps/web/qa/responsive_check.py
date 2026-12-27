@@ -449,6 +449,7 @@ def online_flow(browser, tag: str, opts: dict) -> int:
         first.click("button:has-text('Accept draw')")
         for pg in (a, b):
             pg.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Draw by agreement')", timeout=10000)
+        problems += online_chess(a, b, tag)
     except Exception as exc:  # noqa: BLE001
         for i, pg in enumerate(pages):
             pg.screenshot(path=str(OUT / f"{tag}-online-fail-{i}.png"), full_page=True)
@@ -459,6 +460,54 @@ def online_flow(browser, tag: str, opts: dict) -> int:
     for pg in pages:
         pg.context.close()
     return problems + len(set(errors))
+
+
+def online_chess(a, b, tag: str) -> int:
+    """A chess quick match with a 10-minute clock: white's pawn runs to promotion (testing the piece picker),
+    an illegal attempt and an out-of-turn click are refused, then black resigns."""
+    problems = 0
+    sub = lambda pg: pg.locator("p.sub").inner_text()  # noqa: E731
+    sq = lambda name: (int(name[1]) - 1) * 8 + "abcdefgh".index(name[0])  # noqa: E731
+    for pg in (a, b):
+        pg.goto(f"{WEB}/#/play")
+        pg.click(".online-lobby .card:first-child button[role='radio']:has-text('Chess')")
+        pg.click(".online-lobby .card:first-child button[role='radio']:has-text('10 min')")
+    a.click("button:has-text('Quick match')")
+    a.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Looking')", timeout=10000)
+    b.click("button:has-text('Quick match')")
+    for pg in (a, b):
+        pg.wait_for_selector(".chess .pc", timeout=15000)
+        pg.wait_for_function("document.querySelector('p.sub').textContent.match(/move$/)", timeout=10000)
+    white = a if "Your move" in sub(a) else b
+    black = b if white is a else a
+    if "White" not in white.locator(".seats li").first.inner_text():
+        print(f"{tag:30s} ONLINE CHESS: seat labels missing"); problems += 1
+    black.evaluate(f"document.querySelector(\".chess .sq[data-sq='{sq('e7')}']\").click()")  # not black's turn: a message, nothing sent
+    black.wait_for_selector(".notice.on", timeout=3000)
+    line = ["e2e4", "d7d5", "e4d5", "c7c6", "d5c6", "g8f6", "c6b7", "e7e6", "b7a8"]
+    for i, mv in enumerate(line):
+        pg = white if i % 2 == 0 else black
+        pg.wait_for_function("document.querySelector('p.sub').textContent.startsWith('Your move')", timeout=10000)
+        pg.wait_for_selector(".chess .sq.can", timeout=10000)
+        pg.locator(f".chess .sq[data-sq='{sq(mv[:2])}']").click()
+        pg.locator(f".chess .sq[data-sq='{sq(mv[2:])}']").click()
+        if mv == "b7a8":
+            pg.wait_for_selector(".promo", timeout=5000)
+            pg.screenshot(path=str(OUT / f"{tag}-online-chess-promo.png"), full_page=True)
+            pg.click(".promo button[aria-label='queen']")
+        for q in (white, black):
+            q.wait_for_function(f"document.querySelectorAll('.online-san span:not(:empty)').length === {i + 1}", timeout=10000)
+    if "a8=Q" not in white.locator(".online-san").inner_text():
+        print(f"{tag:30s} ONLINE CHESS: promotion not shown as a8=Q"); problems += 1
+    if white.locator(".seats .clock").count() != 2:
+        print(f"{tag:30s} ONLINE CHESS: clocks missing"); problems += 1
+    black.wait_for_timeout(400)
+    black.screenshot(path=str(OUT / f"{tag}-online-chess.png"), full_page=True)
+    problems += check(black, f"{tag}-online-chess")
+    black.click("button:has-text('Resign')")
+    black.click("button:has-text('Yes, resign')")
+    white.wait_for_function("document.querySelector('p.sub').textContent.includes('resigned. You won')", timeout=10000)
+    return problems
 
 
 def main() -> int:

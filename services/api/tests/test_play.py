@@ -284,3 +284,48 @@ def test_games_with_a_guest_are_not_rated() -> None:
     assert client.get("/play/leaderboard?game=tictactoe", headers=g).json()["guest"] is True
     regular = next(x for x in client.get("/profile/achievements", headers=g).json() if x["id"] == "online-ten")
     assert regular["progress"] == [1, 10]
+
+
+def _uci(seq: str) -> list[int]:
+    from app.domain.games.chess import Position, uci
+    p, out = Position.start(), []
+    for u in seq.split():
+        m = {uci(x): x for x in p.legal_moves()}[u]
+        p.make(m)
+        out.append(m)
+    return out
+
+
+def test_online_chess_checks_moves_ends_on_checkmate_and_reaches_history() -> None:
+    a, b = _account(), _account()
+    code = client.post("/play/rooms", json={"game": "chess", "control": "10+5"}, headers=a).json()["code"]
+    me = client.post(f"/play/rooms/{code}/join", headers=b).json()["you"]
+    h = {me: b, 1 - me: a}
+    act = lambda seat, move: client.post(f"/play/rooms/{code}/act", json={"type": "move", "move": move}, headers=h[seat])  # noqa: E731
+    fools = _uci("f2f3 e7e5 g2g4 d8h4")
+    assert act(1, fools[0]).status_code == 409  # black cannot move first
+    assert act(0, 12 * 64 + 36).status_code == 409  # e2-e5 is not a legal move
+    for i, m in enumerate(fools[:3]):
+        r = act(i % 2, m)
+        assert r.status_code == 200 and r.json()["to_play"] == (i + 1) % 2
+    assert r.json()["clock"]["control"] == "10+5" and r.json()["clock"]["running"] == 1
+    end = act(1, fools[3]).json()
+    assert end["status"] == "over" and end["winner"] == 1 and end["reason"] == "checkmate" and end["rated"]
+    board = client.get("/play/leaderboard?game=chess", headers=h[1]).json()
+    assert board["you"]["rating"] > 1200
+    game = client.get("/history", headers=h[1]).json()[0]
+    assert game["game"] == "chess" and game["agent"] == "online" and game["result"] == "win"
+    review = client.get(f"/history/{game['id']}/analysis", headers=h[1])
+    assert review.status_code in (200, 202)  # the chess review runs in the background
+
+
+def test_online_chess_draw_by_stalemate_is_recognised() -> None:
+    from app.domain.multiplayer.match import play
+    # A known short stalemate (Sam Loyd, 10 moves).
+    seq = _uci("e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6")
+    moves: list[int] = []
+    for i, m in enumerate(seq):
+        moves, outcome = play("chess", moves, i % 2, m)
+        assert outcome is None
+    moves, outcome = play("chess", moves, 0, _uci("e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6 c8e6")[-1])
+    assert outcome is not None and outcome.winner is None and outcome.reason == "stalemate"

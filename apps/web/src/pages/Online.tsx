@@ -3,14 +3,16 @@ import { cancelRoom, createRoom, fetchRoom, joinRoom, myRooms, quickMatch, type 
 import { C4Board, buildGrid, findFour } from "../components/C4Board";
 import { useNotice } from "../components/Notice";
 import { Mark } from "../components/Mark";
+import { ChessPiece } from "../components/ChessPiece";
+import { OnlineChess } from "../components/OnlineChess";
 import { Seg } from "../components/Seg";
 import { usable, useRoomSocket, type Link } from "../online";
 import { usePlayer } from "../session";
 
-const GAMES: { id: OnlineGame; label: string }[] = [{ id: "tictactoe", label: "Tic-Tac-Toe" }, { id: "connect4", label: "Connect Four" }];
-const NAME: Record<OnlineGame, string> = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four" };
-const CONTROLS: { id: Control; label: string }[] = [{ id: "none", label: "No clock" }, { id: "1+1", label: "1 min" }, { id: "3+2", label: "3 min" }, { id: "5+3", label: "5 min" }];
-const CONTROL_NOTE: Record<Control, string> = { none: "Take as long as you like.", "1+1": "1 minute each, plus 1 second per move.", "3+2": "3 minutes each, plus 2 seconds per move.", "5+3": "5 minutes each, plus 3 seconds per move." };
+const GAMES: { id: OnlineGame; label: string }[] = [{ id: "tictactoe", label: "Tic-Tac-Toe" }, { id: "connect4", label: "Connect Four" }, { id: "chess", label: "Chess" }];
+const NAME: Record<OnlineGame, string> = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four", chess: "Chess" };
+const CONTROLS: { id: Control; label: string }[] = [{ id: "none", label: "No clock" }, { id: "1+1", label: "1 min" }, { id: "3+2", label: "3 min" }, { id: "5+3", label: "5 min" }, { id: "10+5", label: "10 min" }];
+const CONTROL_NOTE: Record<Control, string> = { none: "Take as long as you like.", "1+1": "1 minute each, plus 1 second per move.", "3+2": "3 minutes each, plus 2 seconds per move.", "5+3": "5 minutes each, plus 3 seconds per move.", "10+5": "10 minutes each, plus 5 seconds per move." };
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const go = (code: string) => { window.location.hash = `#/play/${code}`; };
 
@@ -149,9 +151,11 @@ function Table({ room, link, error, send }: { room: Room; link: Link; error: str
           </section>
         </div>
       ) : (
-      <div className={`play reveal ${room.game === "connect4" ? "c4play" : ""}`}>
+      <div className={`play reveal ${room.game === "connect4" ? "c4play" : room.game === "chess" ? "c4play chess-play" : ""}`}>
         <div className="stage">
-          {room.game === "tictactoe"
+          {room.game === "chess"
+            ? <OnlineChess moves={room.moves} you={you} myTurn={myTurn} error={error} onMove={(m) => send({ type: "move", move: m })} onBlocked={blocked} />
+            : room.game === "tictactoe"
             ? <TttBoard moves={room.moves} mine={mine} enabled={myTurn} onPlay={(i) => send({ type: "move", move: i })} onBlocked={blocked} />
             : (() => { const grid = buildGrid(room.moves); return <C4Board grid={grid} mine={mine} onColumn={(c) => send({ type: "move", move: c })} disabled={!myTurn} win={findFour(grid)?.cells} onBlocked={blocked} />; })()}
           {notice.node}
@@ -222,11 +226,11 @@ function WaitCard({ room, url, copied, copy }: { room: Room; url: string; copied
 }
 
 function SeatRow({ p, n, you, game, turn, ms, running }: { p: Seat | null; n: 0 | 1; you: 0 | 1; game: OnlineGame; turn: boolean; ms: number | null; running: boolean }) {
-  const first = game === "tictactoe" ? (n === 0 ? "X, moves first" : "O") : (n === 0 ? "moves first" : "moves second");
+  const first = game === "tictactoe" ? (n === 0 ? "X, moves first" : "O") : game === "chess" ? (n === 0 ? "White, moves first" : "Black") : (n === 0 ? "moves first" : "moves second");
   return (
     <li className={turn ? "turn" : ""}>
       <span className={`seat-mark ${n === you ? "h" : "a"}`} aria-hidden="true">
-        {game === "tictactoe" ? <Mark mark={n + 1} mine={n === you} /> : <i className={`disc ${n === you ? "h" : "a"}`} />}
+        {game === "tictactoe" ? <Mark mark={n + 1} mine={n === you} /> : game === "chess" ? <span className="seat-piece"><ChessPiece kind={6} white={n === 0} /></span> : <i className={`disc ${n === you ? "h" : "a"}`} />}
       </span>
       <span className="who">
         <b>{p ? p.name : "Waiting…"}{n === you && " (you)"}</b>
@@ -256,12 +260,17 @@ function TttBoard({ moves, mine, enabled, onPlay, onBlocked }: { moves: number[]
 }
 
 function endText(room: Room, you: 0 | 1, them: string): string {
-  if (room.winner === null) return room.reason === "agreed" ? "Draw by agreement" : "Draw";
+  if (room.winner === null) {
+    const why: Record<string, string> = { agreed: "Draw by agreement", stalemate: "Stalemate: a draw", material: "Draw: neither side can checkmate",
+      repetition: "Draw by threefold repetition", fifty: "Draw by the fifty-move rule" };
+    return why[room.reason ?? ""] ?? "Draw";
+  }
   const won = room.winner === you;
   switch (room.reason) {
     case "resign": return won ? `${them} resigned. You won` : "You resigned";
     case "time": return won ? `${them} ran out of time. You won` : "You ran out of time";
     case "abandon": return won ? `${them} left the game. You won` : "You left the game, so it was awarded to your opponent";
+    case "checkmate": return won ? "Checkmate. You won" : `Checkmate. ${them} won`;
     default: return won ? "You won" : `${them} won`;
   }
 }

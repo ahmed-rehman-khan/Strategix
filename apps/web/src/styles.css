@@ -509,3 +509,5 @@ select.input { appearance: auto; }
 .nowrap { white-space: nowrap; }
 .legend .k.dia { border-radius: 1px; transform: rotate(45deg) scale(.85); background: var(--muted); }
 .legend .nowrap { margin-right: .5rem; } .legend .nowrap .k { margin: 0 .3rem 0 0; }
+.seat-piece { display: inline-flex; width: 26px; height: 26px; } .seat-piece .pc { width: 100%; height: 100%; }
+.online-san { margin-top: .75rem; max-height: 120px; }

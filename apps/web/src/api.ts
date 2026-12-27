@@ -309,9 +309,9 @@ export const fetchAdminHealth = () => request<AdminHealth>("/admin/health");
 export const testLlm = () => request<LlmTest>("/admin/llm-test", { method: "POST" });
 
 // ---- Online play ----
-export type OnlineGame = "tictactoe" | "connect4";
+export type OnlineGame = "tictactoe" | "connect4" | "chess";
 export interface Seat { seat: 0 | 1; name: string; guest: boolean; online: boolean; away_s: number; rematch: boolean }
-export type Control = "none" | "1+1" | "3+2" | "5+3";
+export type Control = "none" | "1+1" | "3+2" | "5+3" | "10+5";
 export type RoomAction = { type: "move"; move: number } | { type: "resign" | "draw" | "decline" | "claim" | "rematch" };
 export interface Room {
   code: string;
@@ -324,7 +324,7 @@ export interface Room {
   moves: number[];
   to_play: 0 | 1 | null;
   winner: 0 | 1 | null;
-  reason: "line" | "full" | "resign" | "time" | "agreed" | "abandon" | null;
+  reason: "line" | "full" | "resign" | "time" | "agreed" | "abandon" | "checkmate" | "stalemate" | "material" | "repetition" | "fifty" | null;
   draw_offer: 0 | 1 | null;
   clock: { control: Control; left: [number, number]; running: 0 | 1 | null } | null;
   abandon_after_s: number;

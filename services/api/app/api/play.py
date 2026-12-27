@@ -115,7 +115,7 @@ class Hub:
 
 
 hub = Hub()
-Control = Literal["none", "1+1", "3+2", "5+3"]
+Control = Literal["none", "1+1", "3+2", "5+3", "10+5"]
 
 
 class NewRoom(BaseModel):

@@ -7,7 +7,7 @@ caller passes the current time.
 """
 from typing import Any
 
-TIME_CONTROLS: dict[str, tuple[int, int] | None] = {"none": None, "1+1": (60, 1), "3+2": (180, 2), "5+3": (300, 3)}
+TIME_CONTROLS: dict[str, tuple[int, int] | None] = {"none": None, "1+1": (60, 1), "3+2": (180, 2), "5+3": (300, 3), "10+5": (600, 5)}
 
 Clock = dict[str, Any]
 

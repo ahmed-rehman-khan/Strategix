@@ -100,7 +100,7 @@ export default function ChessReplay({ g, step, setStep, onBack, opponent }: {
       </div>
       {review ? <>
         <ReviewCards review={review} label={g.label} step={step} onStep={setStep} opponent={opponent} />
-        <GameReportCard gameId={g.id} stored={review.report} index={2} />
+        {g.agent !== "online" && <GameReportCard gameId={g.id} stored={review.report} index={2} />}
       </>
         : reviewFailed ? <p className="err" role="alert">Could not load the engine's review.</p>
           : (
