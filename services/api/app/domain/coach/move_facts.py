@@ -75,4 +75,6 @@ def move_facts(kind: GameKind, before: list[int], move: int) -> list[str]:
             facts.append("It takes the centre, which is part of four possible lines.")
         elif move in CORNERS and len(facts) < 2:
             facts.append("It takes a corner, which is part of three possible lines.")
+        elif not facts:
+            facts.append("It takes a side square, which is part of two possible lines.")
     return facts[:3]

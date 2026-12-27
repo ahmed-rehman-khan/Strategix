@@ -55,6 +55,12 @@ def _join(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
+def num(kind: ReportKind, ply: int) -> int:
+    """The move number the report uses: every move in Tic-Tac-Toe and Connect Four; in chess, the usual full-move
+    number (white's move and black's reply share one), matching the review's "2. Nf3"."""
+    return ply // 2 + 1 if kind == "chess" else ply + 1
+
+
 def move_name(kind: ReportKind, m: dict[str, Any], key: str = "cell") -> str:
     """A move from the review as the report writes it: a square, a column, or chess notation (stored by the review,
     since chess notation depends on the position)."""
@@ -80,7 +86,7 @@ def report_facts(kind: ReportKind, analysis: dict[str, Any], opponent: str) -> t
     game = GAME_NAME[kind]
     clean = sum(m["label"] in ("best", "good") for m in human)
     facts = [
-        f"Game: {game} against the AI player '{opponent}'. The player {RESULT_WORDS[analysis['result']]} after {len(moves)} moves in total.",
+        f"Game: {game} against the AI player '{opponent}'. The player {RESULT_WORDS[analysis['result']]} after {num(kind, len(moves) - 1)} moves in total.",
         f"The player's accuracy: {summary['human']['accuracy']}%. The AI's accuracy: {summary['ai']['accuracy']}%.",
         f"{clean} of the player's {len(human)} moves were rated best or good.",
     ]
@@ -88,10 +94,10 @@ def report_facts(kind: ReportKind, analysis: dict[str, Any], opponent: str) -> t
     if any(errors.values()):
         facts.append("The player's errors: " + ", ".join(f"{n} {label}{'s' if n > 1 else ''}" for label, n in errors.items() if n) + ".")
         wrong = [m for m in human if m["label"] in errors]
-        facts.append("They came at " + _join([f"move {m['ply'] + 1} ({m['label']})" for m in wrong]) + ".")
+        facts.append("They came at " + _join([f"move {num(kind, m['ply'])} ({m['label']})" for m in wrong]) + ".")
         later = [m for m in human if m["ply"] > wrong[-1]["ply"]]
         if later:  # named by the first clean move, so "from move N on" and "after move N" both read correctly
-            facts.append(f"The player's last error was move {wrong[-1]['ply'] + 1}. From move {later[0]['ply'] + 1} on, "
+            facts.append(f"The player's last error was move {num(kind, wrong[-1]['ply'])}. From move {num(kind, later[0]['ply'])} on, "
                          "every move by the player was rated best, good or forced.")
     else:
         facts.append("The player made no inaccuracies, mistakes or blunders.")
@@ -100,17 +106,17 @@ def report_facts(kind: ReportKind, analysis: dict[str, Any], opponent: str) -> t
         start, end = _pct(moves[0]["p_before"]), _pct(moves[-1]["p_after"])
         if peak["p_after"] > moves[0]["p_before"] + 0.05:
             facts.append(f"The player's chance of winning with best play started at {start}, was highest at "
-                         f"{_pct(peak['p_after'])} after move {peak['ply'] + 1} and ended at {end}.")
+                         f"{_pct(peak['p_after'])} after move {num(kind, peak['ply'])} and ended at {end}.")
         else:
             facts.append(f"The player's chance of winning with best play started at {start} and ended at {end}.")
     for ply in sorted(analysis["critical"]):
         m = moves[ply]
         named.update((move_name(kind, m), move_name(kind, m, "best")))
         if m["by"] == "human":
-            facts.append(f"Move {ply + 1}, the player's {m['label']}: the player played {move_name(kind, m)} where the engine preferred "
+            facts.append(f"Move {num(kind, ply)}, the player's {m['label']}: the player played {move_name(kind, m)} where the engine preferred "
                          f"{move_name(kind, m, 'best')}; the player's chance of winning fell from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
         else:  # the AI's error helps the player, so the player's chance rises
-            facts.append(f"Move {ply + 1}, the AI's {m['label']} (not the player's): the AI played {move_name(kind, m)} where the engine "
+            facts.append(f"Move {num(kind, ply)}, the AI's {m['label']} (not the player's): the AI played {move_name(kind, m)} where the engine "
                          f"preferred {move_name(kind, m, 'best')}; the player's chance of winning rose from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
     if not analysis["critical"]:
         facts.append("No move by either side gave away much.")
@@ -118,13 +124,13 @@ def report_facts(kind: ReportKind, analysis: dict[str, Any], opponent: str) -> t
     if tp:
         m, before = tp
         who = "the player's" if m["by"] == "human" else "the AI's"
-        facts.append(f"The turning point (the biggest swing toward the final result) was move {m['ply'] + 1}, {who} move, "
+        facts.append(f"The turning point (the biggest swing toward the final result) was move {num(kind, m['ply'])}, {who} move, "
                      f"when the player's chance of winning went from {_pct(before)} to {_pct(m['p_after'])}.")
     else:
         facts.append("There was no clear turning point.")
     worst = next((moves[p] for p in analysis["critical"] if moves[p]["by"] == "human"), None)
     if worst:
-        facts.append(f"Lesson: at move {worst['ply'] + 1}, {move_name(kind, worst, 'best')} was the move to find.")
+        facts.append(f"Lesson: at move {num(kind, worst['ply'])}, {move_name(kind, worst, 'best')} was the move to find.")
     elif analysis["result"] != "win":
         facts.append("Lesson: the player made no costly move; the result came from the AI's accurate play.")
     else:
@@ -153,22 +159,22 @@ def turning_point(analysis: dict[str, Any]) -> tuple[dict[str, Any], float] | No
 def template_report(kind: ReportKind, analysis: dict[str, Any], opponent: str) -> str:
     """The plain report, from the same review, shown when no model is available or its text fails the checks."""
     moves, summary = analysis["moves"], analysis["summary"]
-    out = [f"You {RESULT_WORDS[analysis['result']]} against {opponent} after {len(moves)} moves, with "
+    out = [f"You {RESULT_WORDS[analysis['result']]} against {opponent} after {num(kind, len(moves) - 1)} moves, with "
            f"{summary['human']['accuracy']}% accuracy (the AI: {summary['ai']['accuracy']}%)."]
     mine = [moves[p] for p in analysis["critical"] if moves[p]["by"] == "human"]
     theirs = [moves[p] for p in analysis["critical"] if moves[p]["by"] == "ai"]
     tp = turning_point(analysis)
     if tp:
-        out.append(f"The turning point was move {tp[0]['ply'] + 1}, when your chance of winning went from {_pct(tp[1])} to {_pct(tp[0]['p_after'])}.")
+        out.append(f"The turning point was move {num(kind, tp[0]['ply'])}, when your chance of winning went from {_pct(tp[1])} to {_pct(tp[0]['p_after'])}.")
     if mine:
         m = mine[0]
-        out.append(f"Your costliest move was move {m['ply'] + 1}: you played {move_name(kind, m)}, but "
+        out.append(f"Your costliest move was move {num(kind, m['ply'])}: you played {move_name(kind, m)}, but "
                    f"{move_name(kind, m, 'best')} was the move to find, and your chance of winning fell from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
     else:
         out.append("None of your moves gave away much.")
     if theirs:
         m = theirs[0]
-        out.append(f"The AI slipped too, at move {m['ply'] + 1} ({move_name(kind, m)} instead of {move_name(kind, m, 'best')}).")
+        out.append(f"The AI slipped too, at move {num(kind, m['ply'])} ({move_name(kind, m)} instead of {move_name(kind, m, 'best')}).")
     return " ".join(out)
 
 
@@ -192,8 +198,8 @@ def check_report(kind: ReportKind, text: str, facts: list[str], named: set[str],
         problems.append(f"made a comparison with no number behind it ('{_VAGUE.search(text).group(0)}')")  # type: ignore[union-attr]
     for sentence in re.split(r"(?<=[.!?])\s+", text):  # "turning point" or "decisive" only for the facts' turning point
         word = _TURNING.search(sentence)
-        if word and (turning is None or not re.search(rf"\bmove {turning + 1}\b", sentence)):
-            where = f"; the turning point in the facts is move {turning + 1}" if turning is not None else "; the facts name no turning point"
+        if word and (turning is None or not re.search(rf"\bmove {num(kind, turning)}\b", sentence)):
+            where = f"; the turning point in the facts is move {num(kind, turning)}" if turning is not None else "; the facts name no turning point"
             problems.append(f"called a move '{word.group(0)}' that is not the turning point in the facts{where}")
             break
     if _CONTRADICTS[result].search(text):

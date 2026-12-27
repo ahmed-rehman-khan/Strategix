@@ -10,17 +10,17 @@ import re
 import time
 from typing import Any
 
-from app.domain.agents.chess_explain import describe
+from app.domain.agents.chess_explain import WORTH, describe
 from app.domain.analysis.chess_review import classify, win_chance
 from app.domain.coach.chess_coach import advise_chess, line_san, search
 from app.domain.coach.llm_coach import MAX_CHARS, MAX_ROUNDS, MAX_TOOL_CALLS, Chat, ChatFailed
-from app.domain.games.chess import Position
+from app.domain.games.chess import KING, TO120, Position
 
 SYSTEM = (
     "You are the chess coach on Strategix, a site for learning board games against AI. Explain the position to the "
     "player in 2 to 4 short sentences (at most 80 words), as plain text with no lists or markdown. You cannot see the "
     "board: say only what the facts below or your tools state. Write moves in the standard notation exactly as given "
-    "(for example Nf3, exd5, O-O). Recommend the engine's suggested move and no other move. Before you mention any "
+    "(for example Nf3, exd5, O-O). Describe material only as the facts state it. Recommend the engine's suggested move and no other move. Before you mention any "
     "other move, check it with a tool. Be encouraging and concrete."
 )
 TOOLS = [
@@ -44,6 +44,25 @@ def _norm(san: str) -> str:
     return san.rstrip("+#")
 
 
+# Claims about the material count, checked against the real count.
+_EVEN = re.compile(r"\b(material(ly)?\s+(is\s+|stays\s+|remains\s+)?(balanced|equal|even|level)|(balanced|equal|even|level)\s+material|keep(s|ing)?\s+(the\s+)?material\s+(balanced|equal|even|level)|material\s+balance)\b", re.I)
+_AHEAD = re.compile(r"\b(you\s+are|you're)\s+(up|ahead)\b|\b(an?|one|two|extra)\s+(pawn|piece|exchange)\s+up\b|\bmaterial\s+(advantage|lead|edge)\b", re.I)
+_BEHIND = re.compile(r"\b(you\s+are|you're)\s+(down|behind)\b|\b(an?|one|two)\s+(pawn|piece|exchange)\s+down\b", re.I)
+
+
+def material(p: Position) -> int:
+    """The side to move's material lead in pawns (pawn 1, knight and bishop 3, rook 5, queen 9)."""
+    sign = 1 if p.turn == 0 else -1
+    return sum(WORTH[abs(v)] * (1 if v * sign > 0 else -1) for sq in TO120 for v in [p.b[sq]] if v and abs(v) != KING)
+
+
+def material_text(lead: int) -> str:
+    if lead == 0:
+        return "Material is level."
+    n = abs(lead)
+    return f"The player is {n} pawn{'s' if n != 1 else ''} worth of material {'ahead' if lead > 0 else 'behind'}."
+
+
 def facts_message(p: Position, rule: dict[str, Any]) -> str:
     legal = p.legal_moves()
     lines = [
@@ -53,6 +72,7 @@ def facts_message(p: Position, rule: dict[str, Any]) -> str:
         "Facts found by the rule-based coach:",
         *[f"- {a['text']}" for a in rule["advice"]],
         f"Overall: {rule['outcome']['text']}",
+        f"Material: {material_text(material(p))}",
     ]
     if rule["line_san"]:
         lines.append("Engine line: " + " ".join(rule["line_san"]) + ".")
@@ -87,8 +107,15 @@ def run_tool(p: Position, name: str, args: dict[str, Any]) -> tuple[dict[str, An
     return {"error": f"Unknown tool '{name}'."}, set()
 
 
-def check_text(text: str, hint_san: str, allowed: set[str]) -> list[str]:
+def check_text(text: str, hint_san: str, allowed: set[str], lead: int | None = None) -> list[str]:
     problems = []
+    if lead is not None:
+        if lead != 0 and _EVEN.search(text):
+            problems.append(f"said material is level, but {material_text(lead)[0].lower() + material_text(lead)[1:]}")
+        if lead <= 0 and _AHEAD.search(text):
+            problems.append("said the player is ahead in material, but they are not")
+        if lead >= 0 and _BEHIND.search(text):
+            problems.append("said the player is behind in material, but they are not")
     if not text.strip():
         problems.append("empty reply")
     if len(text) > MAX_CHARS:
@@ -146,7 +173,17 @@ def explain_chess(moves: list[int], chat: Chat) -> dict[str, Any]:
                 messages.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": json.dumps(result)})
     except ChatFailed as exc:
         return done("template", fallback, [], f"No AI explanation: {exc}" if str(exc) else "No AI explanation available.")
-    problems = check_text(text, rule["hint_san"], allowed)
+    problems = check_text(text, rule["hint_san"], allowed, material(p))
+    if problems:  # the checker acts as a critic: the model sees what failed and rewrites once
+        messages += [{"role": "assistant", "content": text},
+                     {"role": "user", "content": "That explanation was rejected by the fact check: " + "; ".join(problems)
+                      + ". Rewrite it, fixing only these points and keeping to the same rules."}]
+        try:
+            reply = chat(messages, None)
+            text = reply.get("content") or ""
+            problems = check_text(text, rule["hint_san"], allowed, material(p))
+        except ChatFailed:
+            pass
     if problems:
         return done("template", fallback, problems, "The AI explanation failed its checks, so the rule-based advice is shown.")
     return done("llm", text, [])

@@ -282,9 +282,9 @@ def test_written_report_for_chess_uses_notation_and_is_checked() -> None:
     plain = template_report("chess", analysis, "Search AI · hard")
     assert "g4" in plain
     best = analysis["moves"][2]["best_san"].rstrip("+#")
-    ok = f"You lost after 4 moves. At move 3 you played g4 where {best} was the move to find."
+    ok = f"You lost after 2 moves. At move 2 you played g4 where {best} was the move to find."
     assert check_report("chess", ok, facts, named, "loss") == []
-    assert any("does not mention" in p for p in check_report("chess", "You lost. At move 3, Bb5 was better.", facts, named, "loss"))
+    assert any("does not mention" in p for p in check_report("chess", "You lost. At move 2, Bb5 was better.", facts, named, "loss"))
     written = write_report("chess", analysis, "Search AI · hard", lambda messages, tools: {"content": ok, "provider": "fake", "model": "fake-1"})
     assert written["source"] == "llm"
 
@@ -296,3 +296,18 @@ def test_adaptive_works_for_chess() -> None:
     token = client.post("/auth/guest").json()["token"]
     r = client.get("/profile/adaptive", params={"game": "chess"}, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200 and r.json()["settings"]["depth"] in (1, 2, 3, 4)
+
+
+def test_llm_chess_coach_material_claims_are_checked() -> None:
+    from app.domain.coach.chess_llm_coach import check_text, explain_chess, material
+
+    moves = _moves("e2e4 d7d5 g1f3 d5e4")  # white is a pawn down
+    p = Position.from_moves(moves)
+    assert material(p) == -1
+    assert any("level" in x for x in check_text("Play Ng5, keeping material balanced.", "Ng5", {"Ng5"}, -1))
+    assert any("ahead" in x for x in check_text("You are up a pawn, so play Ng5.", "Ng5", {"Ng5"}, -1))
+    assert check_text("You are a pawn down, so play Ng5.", "Ng5", {"Ng5"}, -1) == []
+    hint = client.post("/games/chess/coach", json={"moves": moves}).json()["hint_san"].rstrip("+#")
+    replies = iter([f"Play {hint}, keeping material balanced.", f"You are a pawn behind; play {hint} to keep your knight safe."])
+    fixed = explain_chess(moves, lambda messages, tools: {"content": next(replies), "provider": "fake", "model": "fake-1"})
+    assert fixed["source"] == "llm" and "behind" in fixed["text"]  # rejected once, then rewritten
