@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { chessPosition, fetchRookie, resetRookie, rookieMove, trainRookie, type ChessView, type RookieMove, type RookieState, type RookieTraining } from "../api";
+import { chessPosition, fetchRookie, resetRookie, rookieMove, rookieReview, trainRookie, type ChessView, type RookieMove, type RookieReview as ReviewData, type RookieState, type RookieTraining } from "../api";
+import { RookieReview } from "../components/RookieReview";
 import { ChessBoard } from "../components/ChessBoard";
 import { ChessPiece } from "../components/ChessPiece";
 import { Seg } from "../components/Seg";
@@ -32,7 +33,9 @@ export default function Rookie() {
   const [moves, setMoves] = useState<number[]>([]);
   const [pos, setPos] = useState<ChessView | null>(null);
   const [why, setWhy] = useState<RookieMove | null>(null);
-  const [busy, setBusy] = useState<"" | "think" | "train" | "reset">("");
+  const [busy, setBusy] = useState<"" | "think" | "train" | "reset" | "review">("");
+  const [review, setReview] = useState<{ data: ReviewData; brain: string; plies: number } | null>(null);
+  const reviewRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [data, setData] = useState<DataId>("full");
@@ -71,8 +74,18 @@ export default function Rookie() {
     } catch { setError("Could not make that move."); }
   };
 
+  const runReview = async () => {
+    setBusy("review"); setError(null);
+    try {
+      const data = await rookieReview(moves);
+      setReview({ data, brain: brainKey, plies: moves.length });
+      requestAnimationFrame(() => reviewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    } catch (e) { setError(e instanceof Error ? e.message : "Rookie could not review the game."); }
+    setBusy("");
+  };
+
   const newGame = async (start: number[] = []) => {
-    setWhy(null); setNotice(null); setMoves(start);
+    setWhy(null); setNotice(null); setMoves(start); setReview(null);
     if (start.length % 2 === 1) await ask(start);
     else setPos(await chessPosition(start));
   };
@@ -134,6 +147,7 @@ export default function Rookie() {
             <button className="btn" onClick={() => newGame()} disabled={!!busy}>New game</button>
             <button className="btn" onClick={() => newGame(FREE_BISHOP)} disabled={!!busy}>Offer it a free piece</button>
             <button className="btn primary" onClick={() => ask(moves.slice(0, -1))} disabled={!!busy || !lastWasRookie}>Same position again</button>
+            <button className="btn" onClick={runReview} disabled={!!busy || moves.length < 2}>{busy === "review" ? `Reviewing ${moves.length} moves…` : pos?.outcome ? "Review this game" : "Review the game so far"}</button>
           </div>
         </div>
         <div className="side-cards">
@@ -173,6 +187,13 @@ export default function Rookie() {
         </section>
         {pos && brain && <SeesCard pos={pos} brain={brain} />}
         {sameSpot.length > 1 && <CompareCard answers={sameSpot} />}
+      </div>
+
+      <div ref={reviewRef} className="rk-review-wrap">
+        {review && (review.brain !== brainKey || review.plies !== moves.length) && (
+          <p className="note warn-note">{review.brain !== brainKey ? "Rookie has been trained or reset since this review." : "More moves have been played since this review."} <button className="link" onClick={runReview} disabled={!!busy}>Review again</button></p>
+        )}
+        {review && <RookieReview r={review.data} />}
       </div>
 
       {t && <TrainingDashboard t={t} />}

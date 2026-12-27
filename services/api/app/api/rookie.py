@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.chess import Moves, replay, view
 from app.api.deps import current_player
 from app.application.events import record
-from app.domain.agents.chess_rookie import PIECES, DataError, Rookie, parse, piece_values, train
+from app.domain.agents.chess_rookie import PIECES, DataError, Rookie, parse, piece_values, review, train
 from app.infrastructure.db import get_db
 from app.infrastructure.models import Player, RookieModel
 
@@ -95,3 +95,26 @@ def move(req: Moves, player: Player = Depends(current_player), db: Session = Dep
     p.make(choice.move)
     return {"move": choice.move, "san": san, "options": options, "tied": tied, "considered": len(ranked),
             "trained": m is not None, "ms": round(choice.ms, 1), "position": view(p)}
+
+
+@router.post("/review")
+def review_game(req: Moves, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Rookie's own review of a game, judged with the weights it has now."""
+    if not req.moves:
+        raise HTTPException(422, "There are no moves to review.")
+    m = db.get(RookieModel, player.id)
+    try:
+        plies = review(req.moves, list(m.weights) if m else [0.0] * 5)
+    except ValueError as exc:
+        raise HTTPException(422, f"The move list is not a legal game: {exc}.") from exc
+    moves = [x for x in plies if not x.get("final")]
+    def side(name: str) -> dict[str, Any]:
+        mine = [x for x in moves if x["side"] == name]
+        counts = {v: sum(x["verdict"] == v for x in mine) for v in ("pick", "fine", "inaccuracy", "mistake", "blunder")}
+        return {"moves": len(mine), "agreement": (counts["pick"] / len(mine)) if mine else None, "counts": counts,
+                "lost": round(sum(x["lost"] for x in mine), 4)}
+    swing = max(moves, key=lambda x: x["lost"], default=None)
+    return {"trained": m is not None, "file": (m.training or {}).get("file") if m else None, "plies": plies,
+            "white": side("white"), "black": side("black"),
+            "nodes": sum(x["nodes"] for x in moves), "ms": round(sum(x["ms"] for x in moves), 1),
+            "biggest": None if swing is None or swing["lost"] <= 0 else {"ply": swing["ply"], "san": swing["san"], "lost": swing["lost"]}}

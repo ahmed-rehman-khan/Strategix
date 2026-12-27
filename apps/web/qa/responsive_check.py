@@ -568,6 +568,16 @@ def rookie_flow(page, tag: str) -> int:
             if not page.locator(f"text={panel}").count():
                 print(f"{tag:8s} ROOKIE panel missing: {panel}")
                 bad += 1
+        # Rookie's own review of the game so far: stepping to 2.Ba6 must show it as a slip
+        page.click("button:has-text('Review the game so far')")
+        page.wait_for_selector("text=Game review by Rookie", timeout=30000)
+        page.click(".rk-mv:has-text('Ba6')")
+        verdict = page.locator(".rk-verdict .chip").inner_text()
+        if verdict not in ("Mistake", "Blunder", "Inaccuracy"):
+            print(f"{tag:8s} ROOKIE review did not flag 2.Ba6: {verdict}")
+            bad += 1
+        page.click("button[aria-label='Next move']")
+        page.wait_for_selector(".rk-stepper >> text=4 of 4", timeout=5000)
         # the one-click samples: the shuffled file must teach it nothing
         page.get_by_role("radio", name="Shuffled").click()
         page.click("button:has-text('Train on this sample')")

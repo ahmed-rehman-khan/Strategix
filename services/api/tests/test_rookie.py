@@ -94,3 +94,19 @@ def test_api_trains_plays_and_resets_per_player() -> None:
     assert client.post("/rookie/reset", headers=h).json()["trained"] is False
     assert client.get("/rookie", headers=h).json()["trained"] is False
     assert client.post("/rookie/move", json={"moves": []}).status_code == 401
+
+
+def test_review_judges_each_move_with_the_current_weights() -> None:
+    h = guest()
+    blunder = FREE_BISHOP + [encode(49, 40)]  # ...bxa6 takes the free bishop
+    untrained = client.post("/rookie/review", json={"moves": blunder}, headers=h).json()
+    assert untrained["trained"] is False and len(untrained["plies"]) == 5 and untrained["plies"][-1]["final"]
+    assert all(x["verdict"] == "pick" and x["white_chance"] == 0.5 for x in untrained["plies"][:-1])  # every move looks equal
+    client.post("/rookie/train", json={"name": "lesson.csv", "text": _lesson()}, headers=h)
+    r = client.post("/rookie/review", json={"moves": blunder}, headers=h).json()
+    bishop_move, capture = r["plies"][2], r["plies"][3]
+    assert bishop_move["san"] == "Ba6" and bishop_move["verdict"] in ("mistake", "blunder") and bishop_move["lost"] > 0.08
+    assert capture["verdict"] == "pick" and capture["options"][0]["best"] and capture["nodes"] > capture["considered"]
+    assert r["plies"][-1]["white_chance"] < 0.5 and r["biggest"]["san"] == "Ba6"  # down a bishop
+    assert r["white"]["counts"]["pick"] >= 1 and 0 <= r["black"]["agreement"] <= 1
+    assert client.post("/rookie/review", json={"moves": [0]}, headers=h).status_code == 422

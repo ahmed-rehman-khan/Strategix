@@ -296,6 +296,7 @@ type Health = "ok" | "warn" | "down";
 interface Outcome { total: number; llm: number; rewritten: number; template: number; avg_ms: number; reasons: [string, number][] }
 export interface HealthCheck {
   name: string; status: Health; summary: string;
+  version?: string; uptime_s?: number; python?: string; ms?: number; used_today?: number; daily_limit?: number;
   counts?: Record<string, number>;
   providers?: { name: string; model: string; configured: boolean; status: Health | "off"; why: string }[];
   agents?: { game: string; agent: string; status: Health; legal?: boolean; ms?: number; error?: string }[];
@@ -393,6 +394,19 @@ export interface RookieMove {
   move: number; san: string; tied: number; considered: number; trained: boolean; ms: number; position: ChessView;
   options: { san: string; chance: number; played: boolean; reply?: string | null }[];
 }
+export type RookieVerdict = "pick" | "fine" | "inaccuracy" | "mistake" | "blunder";
+export interface RookiePly {
+  ply: number; final?: boolean; board: number[]; material: number[]; logit: number; white_chance: number;
+  side?: "white" | "black"; san?: string; move?: number; played_chance?: number; best_chance?: number; lost?: number;
+  verdict?: RookieVerdict; preferred?: number | null; tied?: number; considered?: number; nodes?: number; ms?: number; best?: string[];
+  options?: { san: string; chance: number; reply: string | null; played: boolean; best: boolean }[];
+}
+export interface RookieSide { moves: number; agreement: number | null; counts: Record<RookieVerdict, number>; lost: number }
+export interface RookieReview {
+  trained: boolean; file: string | null; plies: RookiePly[]; white: RookieSide; black: RookieSide; nodes: number; ms: number;
+  biggest: { ply: number; san: string; lost: number } | null;
+}
+export const rookieReview = (moves: number[]) => request<RookieReview>("/rookie/review", post({ moves }));
 export const fetchRookie = () => request<RookieState>("/rookie");
 export const trainRookie = (name: string, text: string) => request<RookieState>("/rookie/train", post({ name, text }));
 export const resetRookie = () => request<RookieState>("/rookie/reset", post({}));

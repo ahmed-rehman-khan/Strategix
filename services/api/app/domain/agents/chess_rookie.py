@@ -58,6 +58,7 @@ class Choice:
     replies: dict[int, int | None]  # root move -> the reply it expects (the one worst for it); None if the game ends
     random_pick: bool  # several moves tied for best
     ms: float
+    nodes: int = 0  # positions it looked at (its moves and every reply)
 
 
 @dataclass
@@ -74,9 +75,11 @@ class Rookie:
         sign = 1 if p.turn == WHITE else -1
         scores: dict[int, float] = {}
         expected: dict[int, int | None] = {}
+        nodes = 0
         for m in p.legal_moves():
             p.make(m)
             replies = p.legal_moves()
+            nodes += 1 + len(replies)
             feared: int | None = None
             if not replies:
                 worst = MATE if p.in_check() else 0.0  # checkmate wins; stalemate is an even game
@@ -95,7 +98,7 @@ class Rookie:
             expected[m] = feared
         best = max(scores.values())
         top = [m for m, v in scores.items() if v >= best - 1e-9]
-        return Choice(rng.choice(top), {m: sigmoid(v) for m, v in scores.items()}, expected, len(top) > 1, (time.perf_counter() - t0) * 1000)
+        return Choice(rng.choice(top), {m: sigmoid(v) for m, v in scores.items()}, expected, len(top) > 1, (time.perf_counter() - t0) * 1000, nodes)
 
 
 class DataError(ValueError):
@@ -204,3 +207,52 @@ def evidence(X: np.ndarray, y: np.ndarray) -> list[dict]:
 def piece_values(weights: list[float]) -> list[float] | None:
     """The learned weights in pawns (pawn = 1), when the pawn weight is clearly positive."""
     return [w / weights[0] for w in weights] if weights[0] > 1e-3 else None
+
+
+# How much winning chance (for the side that moved, in Rookie's eyes) a move gave away, and what that is called.
+VERDICTS = ((0.0, "pick"), (0.02, "fine"), (0.08, "inaccuracy"), (0.2, "mistake"), (1.01, "blunder"))
+MAX_REVIEW = 200
+
+
+def review(moves: list[int], weights: list[float]) -> list[dict]:
+    """Replay a game and, before every move, run Rookie's own search with these weights: what it saw (material and its
+    chance for White), the moves it compared with the reply it feared after each, and its verdict on the move that was
+    played. Raises ValueError on an illegal move."""
+    rookie = Rookie(list(weights))
+    p = Position.start()
+    out = []
+    for ply, mv in enumerate(moves[:MAX_REVIEW]):
+        legal = p.legal_moves()
+        if mv not in legal:
+            raise ValueError(f"move {ply + 1} is not legal")
+        board, x, z = p.board64(), material(p), rookie.logit(p)
+        c = rookie.choose(p, random.Random(ply))
+        best = max(c.scores.values())
+        tops = [m for m, v in c.scores.items() if v >= best - 1e-9]
+        lost = max(0.0, best - c.scores[mv])
+        verdict = "pick" if mv in tops else next(name for limit, name in VERDICTS if lost < limit)
+
+        def option(m: int) -> dict:
+            reply = c.replies.get(m)
+            reply_san = None
+            if reply is not None:
+                p.make(m)
+                reply_san = p.san(reply, p.legal_moves())
+                p.unmake()
+            return {"san": p.san(m, legal), "chance": round(c.scores[m], 4), "reply": reply_san, "played": m == mv, "best": m in tops}
+
+        ranked = sorted(c.scores, key=lambda m: (-c.scores[m], m != mv))
+        shown = ranked[:6] + ([mv] if mv not in ranked[:6] else [])
+        out.append({
+            "ply": ply, "side": "white" if p.turn == WHITE else "black", "san": p.san(mv, legal), "move": mv,
+            "board": board, "material": x, "logit": round(z, 4), "white_chance": round(sigmoid(z), 4),
+            "played_chance": round(c.scores[mv], 4), "best_chance": round(best, 4), "lost": round(lost, 4),
+            "verdict": verdict, "tied": len(tops), "considered": len(c.scores), "nodes": c.nodes, "ms": round(c.ms, 1),
+            "best": [p.san(m, legal) for m in tops[:4]], "options": [option(m) for m in shown],
+            "preferred": None if mv in tops else sorted(tops)[0],  # a move it liked better, to draw on the board
+        })
+        p.make(mv)
+    final_z = rookie.logit(p)
+    out.append({"ply": len(out), "final": True, "board": p.board64(), "material": material(p), "logit": round(final_z, 4),
+                "white_chance": round(sigmoid(final_z), 4)})
+    return out

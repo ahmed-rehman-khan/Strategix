@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { fetchAdminAnalytics, fetchAdminHealth, testLlm, type AdminAnalytics, type AdminHealth, type DayCount, type HealthCheck, type LlmTest } from "../api";
 import { Seg } from "../components/Seg";
 import { Lines } from "./MlLab";
@@ -12,69 +12,6 @@ function Pill({ s }: { s: "ok" | "warn" | "down" | "off" }) {
   return <span className={`chip status-${s}`}><i className="dot" aria-hidden="true" />{WORD[s]}</span>;
 }
 
-function Outcomes({ title, o }: { title: string; o: { total: number; llm: number; rewritten: number; template: number; avg_ms: number; reasons: [string, number][] } }) {
-  return (
-    <div>
-      <h3>{title} · last 24 hours</h3>
-      {o.total === 0 ? <p className="note flush">None yet.</p> : (
-        <>
-          <p className="note flush">{o.total} answered · {o.llm} by the language model{o.rewritten ? ` (${o.rewritten} after a rewrite)` : ""} · {o.template} fell back to the template · {o.avg_ms} ms on average</p>
-          {o.reasons.length > 0 && <ul className="rules">{o.reasons.map(([r, n]) => <li key={r}>{r} · {n}</li>)}</ul>}
-        </>
-      )}
-    </div>
-  );
-}
-
-function Details({ c }: { c: HealthCheck }) {
-  if (c.name === "Database" && c.counts) {
-    return <p className="note flush">{Object.entries(c.counts).map(([k, v]) => `${v.toLocaleString()} ${k}`).join(" · ")}</p>;
-  }
-  if (c.name === "Language models" && c.providers) {
-    return (
-      <div className="scroll">
-        <table className="tbl dense static">
-          <thead><tr><th>Provider</th><th>Model</th><th>Status</th><th>Detail</th></tr></thead>
-          <tbody>{c.providers.map((p) => <tr key={p.name}><td>{p.name}</td><td>{p.model}</td><td><Pill s={p.status} /></td><td>{p.why}</td></tr>)}</tbody>
-        </table>
-      </div>
-    );
-  }
-  if (c.name === "Engines" && c.agents) {
-    return (
-      <div className="scroll">
-        <table className="tbl dense static">
-          <thead><tr><th>Game</th><th>Engine</th><th>Status</th><th>Legal move</th><th>ms</th></tr></thead>
-          <tbody>{c.agents.map((a, i) => <tr key={i}><td>{GAME[a.game]}</td><td>{a.agent}</td><td><Pill s={a.status} /></td><td>{a.error ?? (a.legal ? "yes" : "no")}</td><td>{a.ms ?? "–"}</td></tr>)}</tbody>
-        </table>
-      </div>
-    );
-  }
-  if (c.name === "Coaches" && c.rule_coach && c.last_24h) {
-    return (
-      <div className="stack">
-        <p className="note flush">Rule coach on the test positions: {c.rule_coach.map((r) => `${GAME[r.game]} ${r.error ?? (r.legal ? `legal hint in ${r.ms} ms` : "illegal hint")}`).join(" · ")}</p>
-        <Outcomes title="Coach explanations" o={c.last_24h.coach} />
-        <Outcomes title="Post-game reports" o={c.last_24h.report} />
-      </div>
-    );
-  }
-  if (c.name === "ML models" && c.models) {
-    return (
-      <div className="scroll">
-        <table className="tbl dense static">
-          <thead><tr><th>Model</th><th>Status</th><th>Trained</th><th>Runs recorded</th><th>Size</th></tr></thead>
-          <tbody>{c.models.map((m) => <tr key={m.model}><td>{m.label}</td><td><Pill s={m.status} /></td><td>{m.error ?? when(m.trained_at)}</td><td>{m.runs_recorded ?? "–"}</td><td>{m.kb !== undefined ? `${m.kb} KB` : "–"}</td></tr>)}</tbody>
-        </table>
-      </div>
-    );
-  }
-  return null;
-}
-
-type Tab = "overview" | "usage" | "models";
-const TABS: { id: Tab; label: string }[] = [{ id: "overview", label: "Overview" }, { id: "usage", label: "Usage" }, { id: "models", label: "Models" }];
-const WIDE = new Set(["Language models", "Engines", "Coaches", "ML models"]);
 const REASON: Record<string, string> = { line: "Line made", full: "Board full", resign: "Resigned", time: "On time", agreed: "Draw agreed", abandon: "Abandoned",
   checkmate: "Checkmate", stalemate: "Stalemate", material: "Insufficient material", repetition: "Repetition", fifty: "Fifty-move rule" };
 const short = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -229,41 +166,160 @@ function Models({ a }: { a: AdminAnalytics }) {
   );
 }
 
-function Health({ h, test, setTest, load }: { h: AdminHealth; test: LlmTest | "running" | null; setTest: (t: LlmTest | "running" | null) => void; load: () => void }) {
-  const small = h.checks.filter((c) => !WIDE.has(c.name));
-  const wide = h.checks.filter((c) => WIDE.has(c.name));
+type Tab = "overview" | "usage" | "models";
+const TABS: { id: Tab; label: string }[] = [{ id: "overview", label: "Overview" }, { id: "usage", label: "Usage" }, { id: "models", label: "Models" }];
+
+const ago = (iso?: string | null) => {
+  if (!iso) return "–";
+  const d = (Date.now() - new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).getTime()) / 86400000;
+  return d < 1 ? "today" : d < 2 ? "yesterday" : `${Math.floor(d)} days ago`;
+};
+const span = (s: number) => (s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h`);
+const dur = (ms?: number) => (ms === undefined ? "–" : ms < 1 ? "<1 ms" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+function Tile({ v, k }: { v: string; k: string }) {
+  return <div className="ov-tile"><b>{v}</b><span>{k}</span></div>;
+}
+
+const SHORT = { ok: "Up", warn: "Check", down: "Down" } as const;
+
+function Card({ c, title, children, wide, cls = "" }: { c?: HealthCheck; title: string; children: ReactNode; wide?: boolean; cls?: string }) {
   return (
-    <div className="stack">
-      <div className="health-strip">
-        <div className="hs-main"><Pill s={h.status} /><span className="note flush">Checked {when(h.checked_at)} in {h.ms} ms</span></div>
-        {h.checks.map((c) => <div key={c.name} className={`hs-item status-${c.status}`}><i className="dot" aria-hidden="true" /><b>{c.name}</b><span>{WORD[c.status]}</span></div>)}
-      </div>
-      <div className="admin-grid">
-        {small.map((c) => (
-          <section key={c.name} className="card">
-            <div className="between"><h2>{c.name}</h2><Pill s={c.status} /></div>
-            <p className="why">{c.summary}</p>
-            <Details c={c} />
-          </section>
+    <section id={c ? `hc-${c.name}` : undefined} className={`card ov-card${wide ? " wide" : ""} ${cls}`}>
+      <div className="between"><h2>{title}</h2>{c && <span className={`chip status-${c.status}`}><i className="dot" aria-hidden="true" />{SHORT[c.status]}</span>}</div>
+      {children}
+    </section>
+  );
+}
+
+/** Engine reply times as bars on a log scale, so 0.1 ms and 500 ms both read. */
+function EngineBars({ c }: { c: HealthCheck }) {
+  const rows = c.agents ?? [];
+  const top = Math.log10(Math.max(10, ...rows.map((r) => r.ms ?? 0)) + 1);
+  const games = [...new Set(rows.map((r) => r.game))];
+  return (
+    <>
+      <div className="eng-groups">
+        {games.map((g) => (
+          <div key={g} className="eng-group">
+            <h3>{GAME[g]}</h3>
+            {rows.filter((r) => r.game === g).map((r) => (
+              <div key={r.agent} className={`eng-row status-${r.status}`} title={r.error ?? (r.legal ? "Answered with a legal move" : "Illegal move")}>
+                <span className="eng-name">{r.agent}</span>
+                <span className="eng-track"><i style={{ width: `${Math.max(2, (Math.log10((r.ms ?? 0) + 1) / top) * 100)}%` }} /></span>
+                <span className="eng-ms">{r.error ? "failed" : dur(r.ms)}</span>
+              </div>
+            ))}
+          </div>
         ))}
       </div>
-      {wide.map((c) => (
-        <section key={c.name} className="card">
-          <div className="between"><h2>{c.name}</h2><Pill s={c.status} /></div>
-          <p className="why">{c.summary}</p>
-          <Details c={c} />
-          {c.name === "Language models" && (
+      <p className="note">Time each engine took to answer a fixed test position, on a log scale. Every bar means it answered with a legal move; a failed engine is marked in red.</p>
+      <details className="tview"><summary>Show as a table</summary>
+        <div className="scroll"><table className="tbl dense static">
+          <thead><tr><th>Game</th><th>Engine</th><th>Status</th><th>Legal move</th><th>Time</th></tr></thead>
+          <tbody>{rows.map((a, i) => <tr key={i}><td>{GAME[a.game]}</td><td>{a.agent}</td><td><Pill s={a.status} /></td><td>{a.error ?? (a.legal ? "yes" : "no")}</td><td>{dur(a.ms)}</td></tr>)}</tbody>
+        </table></div>
+      </details>
+    </>
+  );
+}
+
+function Split({ label, o }: { label: string; o: { total: number; llm: number; template: number; avg_ms: number } }) {
+  return (
+    <div className="ov-split">
+      <div className="between"><b>{label}</b><span className="muted">{o.total ? `${o.total} · avg ${dur(o.avg_ms)}` : "none yet"}</span></div>
+      <span className="ov-bar">{o.total > 0 && <><i className="llm" style={{ width: `${(o.llm / o.total) * 100}%` }} /><i className="tpl" style={{ width: `${(o.template / o.total) * 100}%` }} /></>}</span>
+    </div>
+  );
+}
+
+function Health({ h, test, setTest, load }: { h: AdminHealth; test: LlmTest | "running" | null; setTest: (t: LlmTest | "running" | null) => void; load: () => void }) {
+  const get = (n: string) => h.checks.find((c) => c.name === n);
+  const api = get("API"), dbc = get("Database"), lm = get("Language models"), eng = get("Engines"), coach = get("Coaches"), ml = get("ML models");
+  const used = lm?.used_today ?? 0, limit = lm?.daily_limit ?? 0;
+  return (
+    <div className="stack">
+      <section className={`card health-strip status-${h.status}`}>
+        <div className="hs-main">
+          <span className="hs-big"><i className="dot" aria-hidden="true" />{h.checks.every((c) => c.status === "ok") ? "Everything is working" : `${h.checks.filter((c) => c.status !== "ok").length} of ${h.checks.length} need attention`}</span>
+          <span className="note flush">{h.checks.length} checks · {when(h.checked_at)} · {h.ms} ms</span>
+        </div>
+        <div className="hs-list">
+          {h.checks.map((c) => (
+            <button key={c.name} className={`hs-item status-${c.status}`} onClick={() => document.getElementById(`hc-${c.name}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              <span className="hs-top"><i className="dot" aria-hidden="true" /><b>{c.name}</b><em>{c.status === "ok" ? "Up" : c.status === "warn" ? "Check" : "Down"}</em></span>
+              <span className="hs-sum">{c.summary}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <div className="ov-grid">
+        {api && (
+          <Card c={api} title="Server">
+            <div className="ov-tiles">
+              <Tile v={api.version ?? "–"} k="Version" />
+              <Tile v={api.uptime_s !== undefined ? span(api.uptime_s) : "–"} k="Up for" />
+              <Tile v={api.python ?? "–"} k="Python" />
+              <Tile v={dur(dbc?.ms)} k="Database reply" />
+            </div>
+          </Card>
+        )}
+        {dbc && (
+          <Card c={dbc} title="Stored data">
+            {dbc.counts ? <div className="ov-tiles five">{Object.entries(dbc.counts).map(([k, v]) => <Tile key={k} v={v.toLocaleString()} k={k[0].toUpperCase() + k.slice(1)} />)}</div>
+              : <p className="err">{dbc.summary}</p>}
+          </Card>
+        )}
+        {lm && (
+          <Card c={lm} title="Language models">
+            <div className="ov-meter">
+              <div className="between"><b>{used} of {limit}</b><span className="muted">calls today</span></div>
+              <span className="ov-bar"><i className="llm" style={{ width: `${limit ? Math.min(100, (used / limit) * 100) : 0}%` }} /></span>
+            </div>
+            <ul className="ov-list">
+              {(lm.providers ?? []).map((p) => (
+                <li key={p.name} className={`status-${p.status}`}><i className="dot" aria-hidden="true" /><b>{p.name}</b><span className="muted" title={p.why}>{p.model}</span></li>
+              ))}
+            </ul>
             <div className="llm-test">
               <button className="btn" onClick={() => { setTest("running"); testLlm().then((r) => { setTest(r); load(); }).catch(() => setTest({ ok: false, error: "The request failed.", ms: 0 })); }} disabled={test === "running"}>
-                {test === "running" ? "Testing…" : "Test now (uses 1 call)"}
+                {test === "running" ? "Testing…" : "Test now (1 call)"}
               </button>
               {test && test !== "running" && (
-                <p className={test.ok ? "note flush" : "err"}>{test.ok ? `${test.provider} · ${test.model} answered "${test.reply}" in ${test.ms} ms.` : `No answer: ${test.error}`}</p>
+                <p className={test.ok ? "note flush" : "err"}>{test.ok ? `${test.provider} answered "${test.reply}" in ${test.ms} ms.` : `No answer: ${test.error}`}</p>
               )}
             </div>
-          )}
-        </section>
-      ))}
+          </Card>
+        )}
+        {eng && <Card c={eng} title="Engines" wide><EngineBars c={eng} /></Card>}
+        {coach && (
+          <Card c={coach} title="Coaches">
+            <p className="ov-sub">Time to a legal hint on a test position</p>
+            <ul className="ov-rows">
+              {(coach.rule_coach ?? []).map((r) => <li key={r.game} className={`status-${r.status}`}><i className="dot" aria-hidden="true" /><span>{GAME[r.game]}{r.legal || r.error ? "" : " (illegal hint)"}</span><b>{r.error ? "failed" : dur(r.ms)}</b></li>)}
+            </ul>
+            {coach.last_24h && <div className="stack tight">
+              <Split label="Explanations, last 24 h" o={coach.last_24h.coach} />
+              <Split label="Game reports, last 24 h" o={coach.last_24h.report} />
+              <p className="legend"><i className="k ov-llm" />Language model <i className="k ov-tpl" />Template</p>
+            </div>}
+          </Card>
+        )}
+        {ml && (
+          <Card c={ml} title="ML models" cls="span2">
+            <ul className="ov-models">
+              {(ml.models ?? []).map((m) => (
+                <li key={m.model} className={`status-${m.status}`}>
+                  <i className="dot" aria-hidden="true" />
+                  <span><b>{m.label}</b><small className="muted">{m.error ?? `trained ${ago(m.trained_at)}`}</small></span>
+                  <span className="muted">{m.runs_recorded ?? 0} run{m.runs_recorded === 1 ? "" : "s"} · {m.kb ?? "–"} KB</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+      </div>
     </div>
   );
 }
