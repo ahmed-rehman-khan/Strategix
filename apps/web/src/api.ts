@@ -389,3 +389,16 @@ export const fetchRookie = () => request<RookieState>("/rookie");
 export const trainRookie = (name: string, text: string) => request<RookieState>("/rookie/train", post({ name, text }));
 export const resetRookie = () => request<RookieState>("/rookie/reset", post({}));
 export const rookieMove = (moves: number[]) => request<RookieMove>("/rookie/move", post({ moves }));
+
+export interface DayCount { day: string; [k: string]: number | string }
+export interface AdminAnalytics {
+  days: string[];
+  players: { accounts: number; guests: number; new: { day: string; accounts: number; guests: number }[] };
+  games: { total: number; by_game: Record<string, number>; per_day: DayCount[] };
+  levels: { game: string; label: string; games: number; human: number; draw: number; ai: number }[];
+  online: { finished: number; rated: number; by_game: Record<string, number>; by_reason: Record<string, number>; waiting_or_playing: number };
+  ai: { per_day: DayCount[]; coach: Record<string, number>; report: Record<string, number>; rookies_trained: number };
+  training: { model: string; label: string; runs: number; metric: string | null; higher_is_better: boolean | null; points: { at: string; value: number }[]; last: string | null }[];
+  qlearning_versions: { version: string; episodes: number; states_learned: number; win_vs_random: number; loss_vs_perfect: number }[];
+}
+export const fetchAdminAnalytics = () => request<AdminAnalytics>("/admin/analytics");

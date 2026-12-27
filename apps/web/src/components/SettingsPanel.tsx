@@ -35,7 +35,6 @@ export default function SettingsPanel({ open, onClose }: { open: boolean; onClos
         <h3>Gameplay</h3>
         <Toggle label="Show AI explanation" hint="Why the AI chose each move" on={s.aiPanel} onChange={(v) => set("aiPanel", v)} />
         <Toggle label="Move sounds" hint="A soft click for each move, a deeper one for captures" on={s.sound} onChange={(v) => set("sound", v)} />
-        <Toggle label="Presenter mode" hint="Adds an Inspector page: AI decision log and training results" on={s.presenter} onChange={(v) => set("presenter", v)} />
       </aside>
     </div>
   );

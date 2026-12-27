@@ -85,9 +85,10 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
             })}
           </ul>
         )}
+        <p className="note">"Your chance after" is the same number the chart shows. "Cost to the mover" is how much the move gave away compared with the best move, from the side of whoever played it.</p>
         <div className="scroll">
           <table className="tbl dense">
-            <thead><tr><th>Move</th><th>By</th><th>Played</th><th>Rating</th><th>Winning chances</th><th>Better move</th></tr></thead>
+            <thead><tr><th>Move</th><th>By</th><th>Played</th><th>Rating</th><th>Your chance after</th><th>Cost to the mover</th><th>Better move</th></tr></thead>
             <tbody>
               {review.moves.map((m) => {
                 const [b, a] = mover(m);
@@ -95,7 +96,7 @@ function ReviewPanel({ review, g, step, onStep }: { review: Review; g: GameDetai
                   <tr key={m.ply} className={m.ply + 1 === step ? "sel" : ""} onClick={() => onStep(m.ply + 1)}>
                     <td>{m.ply + 1}</td><td>{m.by === "human" ? "You" : g.agent === "online" ? opponent(g) : "AI"}</td><td>{where(m.cell)}</td>
                     <td><span className={`chip ${m.label}`}>{LABEL[m.label]}</span></td>
-                    <td>{Math.round(b * 100)}% → {Math.round(a * 100)}%</td><td>{m.best === m.cell || m.label === "forced" ? "" : where(m.best)}</td>
+                    <td>{Math.round(m.p_after * 100)}%</td><td>{b - a >= 0.005 ? `−${Math.round((b - a) * 100)} points` : "none"}</td><td>{m.best === m.cell || m.label === "forced" ? "" : where(m.best)}</td>
                   </tr>
                 );
               })}

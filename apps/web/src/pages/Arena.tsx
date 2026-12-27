@@ -58,7 +58,7 @@ function LengthChart({ bins, width }: { bins: { from: number; a: number; d: numb
         let base = 0;
         return (
           <g key={b.from}>
-            {([[b.a, "var(--human)"], [b.d, "var(--muted)"], [b.b, "var(--accent)"]] as const).map(([v, c], k) => { const rect = <rect key={k} x={x} width={bw} y={y(base + v)} height={Math.max(0, y(base) - y(base + v))} fill={c} />; base += v; return rect; })}
+            {([[b.a, "var(--c-human)"], [b.d, "var(--c-draw)"], [b.b, "var(--c-ai)"]] as const).map(([v, c], k) => { const rect = <rect key={k} x={x} width={bw} y={y(base + v)} height={Math.max(0, y(base) - y(base + v))} fill={c} />; base += v; return rect; })}
             <text className="ax" x={x + bw / 2} y={H - 8} textAnchor="middle">{width > 1 ? `${b.from}–${b.from + width - 1}` : b.from}</text>
           </g>
         );

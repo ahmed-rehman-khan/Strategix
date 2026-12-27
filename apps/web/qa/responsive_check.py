@@ -222,7 +222,7 @@ def admin_flow(page, tag: str) -> int:
     page.goto(f"{WEB}/#/admin")
     page.reload()
     try:
-        page.wait_for_selector(".health-top", timeout=30000)
+        page.wait_for_selector(".health-strip", timeout=30000)
     except Exception:
         page.screenshot(path=str(OUT / f"{tag}-admin-fail.png"), full_page=True)
         print(f"{tag:30s} ADMIN PAGE DID NOT LOAD")
@@ -232,6 +232,12 @@ def admin_flow(page, tag: str) -> int:
     page.wait_for_timeout(500)
     page.screenshot(path=str(OUT / f"{tag}-admin.png"), full_page=True)
     bad = check(page, f"{tag}-admin")
+    for t in ("Usage", "Models"):
+        page.get_by_role("radio", name=t).click()
+        page.wait_for_selector(".daybars" if t == "Usage" else ".training", timeout=10000)
+        page.wait_for_timeout(400)
+        bad += check(page, f"{tag}-admin-{t.lower()}")
+        page.screenshot(path=str(OUT / f"{tag}-admin-{t.lower()}.png"), full_page=True)
     page.evaluate("localStorage.removeItem('auth.token')")  # back to a guest for any later flow
     return bad
 
@@ -510,6 +516,30 @@ def online_chess(a, b, tag: str) -> int:
     return problems
 
 
+def story_flow(page, tag: str) -> int:
+    """The home page's scroll story: each stage's caption shows as you scroll, and the last offers the buttons."""
+    bad = 0
+    page.goto(f"{WEB}/#/tictactoe")
+    page.wait_for_timeout(200)
+    page.goto(f"{WEB}/#/")
+    page.wait_for_selector(".story-sticky", timeout=10000)
+    total = page.evaluate("document.querySelector('.story').getBoundingClientRect().height - innerHeight")
+    for i, title in enumerate(["Play against minds", "It looks ahead", "It weighs every line", "It learns from experience", "It tells you why", "Now play it"]):
+        page.evaluate(f"window.scrollTo(0, {int(total * (i + 0.5) / 6) + 40})")
+        page.wait_for_timeout(350)
+        shown = page.evaluate(f"[...document.querySelectorAll('.story-cap')].some(c => c.textContent.includes({json.dumps(title)}) && +getComputedStyle(c).opacity > 0.8)")
+        if not shown:
+            print(f"{tag:8s} STORY stage {i} caption not shown: {title}")
+            bad += 1
+    page.screenshot(path=str(OUT / f"{tag}-story-end.png"))
+    if not page.locator(".story-cap a:has-text('Play chess')").is_visible():
+        print(f"{tag:8s} STORY last stage has no Play chess button")
+        bad += 1
+    bad += check(page, f"{tag}-story")
+    page.evaluate("window.scrollTo(0, 0)")
+    return bad
+
+
 def rookie_flow(page, tag: str) -> int:
     """Teach Rookie: untrained it sees every move as equal; after training on the sample file it takes the free
     bishop in the same position; then reset."""
@@ -599,6 +629,7 @@ def main() -> int:
             problems += online_flow(browser, name, opts)
             problems += chess_flow(page, name)
             problems += rookie_flow(page, name)
+            problems += story_flow(page, name)
             for e in dict.fromkeys(errors):
                 print(f"{name:8s} ERROR {e}")
             problems += len(set(errors))

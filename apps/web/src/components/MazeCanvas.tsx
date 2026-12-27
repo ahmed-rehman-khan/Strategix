@@ -52,9 +52,9 @@ export function MazeCanvas(p: Props) {
       }
     }));
     ctx.globalAlpha = 0.5;
-    ctx.fillStyle = col("--accent");
+    ctx.fillStyle = col("--c-ai");
     (p.expanded ?? []).slice(0, p.shown ?? 0).forEach(([r, c]) => rect(r, c, size * 0.08));
-    ctx.fillStyle = col("--warn");
+    ctx.fillStyle = col("--accent");
     (p.expandedBack ?? []).slice(0, p.shownBack ?? 0).forEach(([r, c]) => rect(r, c, size * 0.08));
     ctx.globalAlpha = 1;
     if (p.path && p.path.length > 1) {
@@ -72,7 +72,7 @@ export function MazeCanvas(p: Props) {
       ctx.arc(x, y, size * 0.24, 0, Math.PI * 2);
       ctx.fill();
     });
-    [[p.start, col("--accent")], [p.goal, col("--warn")]].forEach(([cell, color]) => {
+    [[p.start, col("--c-ai")], [p.goal, col("--accent")]].forEach(([cell, color]) => {
       const [x, y] = centre(cell as Cell);
       ctx.fillStyle = color as string;
       ctx.beginPath();

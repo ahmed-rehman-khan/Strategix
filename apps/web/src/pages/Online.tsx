@@ -137,7 +137,7 @@ function Table({ room, link, error, send }: { room: Room; link: Link; error: str
 
   return (
     <>
-      <div className="between"><h1>Online · {NAME[room.game]}</h1>{room.status !== "waiting" && <span className="chip">{room.rated ? "Rated" : "Casual"}{room.clock ? ` · ${CONTROLS.find((c) => c.id === room.clock!.control)?.label}` : ""}</span>}</div>
+      <div className="between"><h1>Online · {NAME[room.game]}</h1>{room.status !== "waiting" && <span className="chip">{room.rated ? "Rated" : "Casual"}{room.clock ? ` · ${CONTROLS.find((c) => c.id === room.clock!.control)?.label} + ${room.clock.control.split("+")[1]} s` : ""}</span>}</div>
       <p className="sub" aria-live="polite">{status}{room.rating_change && <span className="rating-change"> · rating {signed(room.rating_change.delta[you])} → {room.rating_change.after[you]}</span>}{!usable(link) && <span className="link-state"> · Reconnecting…</span>}</p>
       {room.status === "waiting" ? (
         <div className="stack online-wait">

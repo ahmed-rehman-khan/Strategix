@@ -14,7 +14,7 @@ const FEATURE: Record<FeatureName, string> = {
   accuracy: "Accuracy", error_rate: "Mistakes per move", centrality: "Plays near the centre",
   length: "Game length", score: "Results", accuracy_spread: "Ups and downs",
 };
-const SYMBOL_TONE = ["var(--accent)", "var(--warn)", "var(--bad)"];
+const SYMBOL_TONE = ["var(--good)", "var(--warn)", "var(--bad)"];
 const SYMBOL_NAME = ["Good move", "Inaccuracy", "Mistake or blunder"];
 const depthText = (d: number | null) => (d === null ? "to the end of the game" : `${d} move${d === 1 ? "" : "s"} ahead`);
 

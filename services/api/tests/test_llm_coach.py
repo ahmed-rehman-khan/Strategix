@@ -79,6 +79,11 @@ def test_provider_chain_skips_a_rate_limited_provider(monkeypatch: pytest.Monkey
     monkeypatch.setenv("LLM_DAILY_LIMIT", "10")
     monkeypatch.setattr(llm, "_resting", {})
     monkeypatch.setattr(llm, "_used", {})
+    from app.infrastructure.db import SessionLocal
+    from app.infrastructure.models import Event
+    with SessionLocal() as db:  # start the day's count from zero
+        db.query(Event).filter(Event.kind == "llm_call").delete()
+        db.commit()
     tried: list[str] = []
 
     def send(p: llm.Provider, body: dict[str, Any]) -> dict[str, Any]:

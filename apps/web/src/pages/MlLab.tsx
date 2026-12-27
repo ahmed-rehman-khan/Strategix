@@ -4,7 +4,7 @@ import { Seg } from "../components/Seg";
 
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
 const num = (x: number) => x.toLocaleString();
-const CLASS_COLOUR = ["var(--accent)", "var(--warn)", "var(--bad)"];
+const CLASS_COLOUR = ["var(--c-ai)", "var(--c-draw)", "var(--c-human)"];
 const CLASS_NAME = ["First player wins", "Draw", "First player loses"];
 
 function Bar({ label, value, note, tone }: { label: string; value: number; note?: string; tone?: string }) {

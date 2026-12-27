@@ -17,9 +17,13 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app import __version__
+from app.domain.agents.chess_rookie import Rookie
+from app.domain.agents.chess_search import ChessAgent
 from app.domain.arena.agents import roster
+from app.domain.coach.chess_coach import advise_chess
 from app.domain.coach.rule_coach import advise
 from app.domain.coach.tools import Position
+from app.domain.games.chess import Position as ChessPosition
 from app.infrastructure import llm
 from app.infrastructure.models import Analysis, Event, Experiment, Game, Player
 from app.training.history import FILES, LABELS, MODELS, load, summarise
@@ -29,6 +33,7 @@ STARTED = time.time()
 RANK = {"ok": 0, "warn": 1, "down": 2}
 SLOW_MS = 1500  # an engine slower than this on the test position is flagged
 TEST_POSITIONS: dict[str, list[int]] = {"tictactoe": [4, 0, 8], "connect4": [3, 3, 2, 4]}
+CHESS_TEST = [12 * 64 + 28, 52 * 64 + 36, 6 * 64 + 21]  # 1.e4 e5 2.Nf3
 
 
 def check(name: str, status: Status, summary: str, **details: Any) -> dict[str, Any]:
@@ -100,6 +105,17 @@ def _engines() -> dict[str, Any]:
                 rows.append({"game": game, "agent": spec.label, "status": state, "move": move, "legal": legal, "ms": ms})
             except Exception as exc:
                 rows.append({"game": game, "agent": spec.label, "status": "down", "error": type(exc).__name__})
+    chess = ChessPosition.from_moves(CHESS_TEST)
+    for label, pick in (("Chess engine (depth 2)", lambda p: ChessAgent(depth=2).best(p)),
+                        ("Rookie (sample piece values)", lambda p: Rookie([1, 3, 3, 5, 9]).choose(p).move)):
+        t0 = time.perf_counter()
+        try:
+            move = pick(chess.copy())
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            legal = move in chess.legal_moves()
+            rows.append({"game": "chess", "agent": label, "status": "down" if not legal else "warn" if ms > SLOW_MS else "ok", "move": move, "legal": legal, "ms": ms})
+        except Exception as exc:
+            rows.append({"game": "chess", "agent": label, "status": "down", "error": type(exc).__name__})
     worst = max((r["status"] for r in rows), key=RANK.__getitem__)
     good = sum(r["status"] == "ok" for r in rows)
     return check("Engines", worst, f"{good} of {len(rows)} answered the test position with a legal move", agents=rows)
@@ -115,11 +131,18 @@ def _coaches(db: Session) -> dict[str, Any]:
             rows.append({"game": game, "status": "ok" if legal else "down", "hint": hint, "legal": legal, "ms": round((time.perf_counter() - t0) * 1000, 1)})
         except Exception as exc:
             rows.append({"game": game, "status": "down", "error": type(exc).__name__})
+    t0 = time.perf_counter()
+    try:
+        hint = advise_chess(CHESS_TEST)["hint"]
+        legal = hint in ChessPosition.from_moves(CHESS_TEST).legal_moves()
+        rows.append({"game": "chess", "status": "ok" if legal else "down", "hint": hint, "legal": legal, "ms": round((time.perf_counter() - t0) * 1000, 1)})
+    except Exception as exc:
+        rows.append({"game": "chess", "status": "down", "error": type(exc).__name__})
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     events = list(db.scalars(select(Event).where(Event.kind.in_(("coach", "report")), Event.at >= since.replace(tzinfo=None))))
     recent = {kind: _outcomes([e.data for e in events if e.kind == kind]) for kind in ("coach", "report")}
     worst = max((r["status"] for r in rows), key=RANK.__getitem__)
-    summary = "Rule coach answers both games" if worst == "ok" else "The rule coach failed a test position"
+    summary = "Rule coach answers all three games" if worst == "ok" else "The rule coach failed a test position"
     return check("Coaches", worst, summary, rule_coach=rows, last_24h=recent)
 
 

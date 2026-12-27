@@ -108,7 +108,7 @@ function PathfindingLab({ fs }: { fs: Fullscreen }) {
               );
             })}
           </div>
-          <p className="legend"><i className="k a" />Start <i className="k warn" />Goal <i className="k expl" />Explored <i className="k path" />Route <i className="k mud" />Mud (cost 5) <i className="k back" />Explored from the goal</p>
+          <p className="legend"><i className="k ra" />Start <i className="k s1" />Goal <i className="k expl" />Explored <i className="k path" />Route <i className="k mud" />Mud (cost 5) <i className="k back" />Explored from the goal</p>
           <section className="card">
             <h2>Results</h2>
             <div className="scroll">

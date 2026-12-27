@@ -77,3 +77,26 @@ def test_training_log_matches_the_model_files() -> None:
         current = summarise(model, json.loads((MODELS / name).read_text(encoding="utf-8")))
         latest = [e for e in log if e["model"] == model][-1]
         assert latest["trained_at"] == current["trained_at"] or current["trained_at"] is None
+
+
+def test_analytics_counts_players_games_levels_and_training(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.infrastructure.db import SessionLocal
+    from app.infrastructure.models import Game, Player
+    admin = account(monkeypatch, admin=True)
+    before = client.get("/admin/analytics", headers=admin).json()
+    with SessionLocal() as db:
+        p = Player(display_name="Stats")
+        db.add(p)
+        db.flush()
+        for result in ("win", "loss", "loss"):
+            db.add(Game(player_id=p.id, game="connect4", agent="search", label="Analytics level", human_mark=1, result=result))
+        db.commit()
+    a = client.get("/admin/analytics", headers=admin).json()
+    assert len(a["days"]) == 14 and a["players"]["guests"] == before["players"]["guests"] + 1
+    assert a["games"]["total"] == before["games"]["total"] + 3 and a["games"]["per_day"][-1]["connect4"] >= 3
+    row = next(r for r in a["levels"] if r["label"] == "Analytics level")
+    assert (row["games"], row["human"], row["ai"], row["draw"]) == (3, 1, 2, 0)
+    chess = next(t for t in a["training"] if t["model"] == "chess-eval")
+    assert chess["runs"] >= 1 and chess["higher_is_better"] is False and chess["points"]
+    assert a["qlearning_versions"] and "episodes" in a["qlearning_versions"][0]
+    assert client.get("/admin/analytics", headers={"Authorization": f"Bearer {client.post('/auth/guest').json()['token']}"}).status_code == 403

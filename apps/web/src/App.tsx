@@ -16,10 +16,10 @@ import Admin from "./pages/Admin";
 import Online from "./pages/Online";
 import Chess from "./pages/Chess";
 import Rookie from "./pages/Rookie";
-import { useSettings } from "./settings";
 import SettingsPanel from "./components/SettingsPanel";
 import { Icon, type IconName } from "./components/Icon";
 import { useApiStatus } from "./useApiStatus";
+import { ScrollReveal } from "./components/ScrollReveal";
 
 function useRoute() {
   const get = () => window.location.hash.replace(/^#/, "") || "/";
@@ -51,7 +51,6 @@ export default function App() {
   const route = useRoute();
   const status = useApiStatus();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { s: settings } = useSettings();
   const player = usePlayer();
   const [authOpen, setAuthOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -98,14 +97,9 @@ export default function App() {
           <a className="item" href="#/play" aria-current={route.startsWith("/play") ? "page" : undefined}><Icon name="users" />Play online</a>
           <a className="item" href="#/history" aria-current={route === "/history" ? "page" : undefined}><Icon name="clock" />History</a>
           <a className="item" href="#/profile" aria-current={route === "/profile" ? "page" : undefined}><Icon name="user" />Profile</a>
-          {settings.presenter && (
-            <>
-              <p className="grp">Present</p>
-              <a className="item" href="#/inspector" aria-current={route === "/inspector" ? "page" : undefined}><Icon name="pulse" />Inspector</a>
-            </>
-          )}
           <p className="grp">Explore</p>
           <a className="item" href="#/agents" aria-current={route === "/agents" ? "page" : undefined}><Icon name="agent" />Agents</a>
+          <a className="item" href="#/inspector" aria-current={route === "/inspector" ? "page" : undefined}><Icon name="sliders" />Inspector</a>
           <a className="item" href="#/arena" aria-current={route === "/arena" ? "page" : undefined}><Icon name="trophy" />Arena</a>
           <a className="item" href="#/lab" aria-current={route === "/lab" ? "page" : undefined}><Icon name="flask" />Algorithm Lab</a>
           <a className="item" href="#/ml" aria-current={route === "/ml" ? "page" : undefined}><Icon name="chip" />ML Lab</a>
@@ -146,6 +140,7 @@ export default function App() {
           </button>
         </div>
       </aside>
+      <ScrollReveal route={route} />
       <main className="page">{route === "/tictactoe" ? <TicTacToe /> : route === "/connect4" ? <ConnectFour /> : route === "/chess" ? <Chess /> : route === "/lab" ? <Lab /> : route === "/ml" ? <MlLab /> : route === "/arena" ? <Arena /> : route === "/inspector" ? <Inspector /> : route === "/history" ? <History /> : route === "/profile" ? <Profile /> : route === "/agents" ? <Agents /> : route === "/admin" ? <Admin /> : route === "/rookie" ? <Rookie /> : route === "/play" || route.startsWith("/play/") ? <Online code={route.split("/")[2] || null} /> : <Home />}</main>
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
