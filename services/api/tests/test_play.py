@@ -165,6 +165,8 @@ def test_clock_charges_thinking_time_adds_increment_and_expires() -> None:
     assert clocks.remaining(c, 0, 130.0) == 40_000 and clocks.expired(c, 130.0) is None
     assert clocks.expired(c, 170.5) == 0
     assert clocks.stop(c, 120.0)["left"][0] == 50_000
+    c = clocks.after_move(clocks.after_move(clocks.new("1+1"), 0, now=100.0), 1, now=100.5)
+    assert c["left"][1] == 60_000  # moved in 0.5 s: the increment cannot lift it above the start
 
 
 def _started(game: str = "tictactoe", control: str = "none") -> tuple[str, dict[int, dict[str, str]], dict[int, str]]:

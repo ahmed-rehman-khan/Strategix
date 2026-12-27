@@ -102,9 +102,9 @@ export default function ChessReplay({ g, step, setStep, onBack, opponent }: {
         <ReviewCards review={review} label={g.label} step={step} onStep={setStep} opponent={opponent} />
         {g.agent !== "online" && <GameReportCard gameId={g.id} stored={review.report} index={2} />}
       </>
-        : reviewFailed ? <p className="err" role="alert">Could not load the engine's review.</p>
+        : reviewFailed ? <p className="err" role="alert" style={{ marginTop: 18 }}>Could not load the engine's review.</p>
           : (
-            <section className="card review-wait" aria-live="polite">
+            <section className="card review-wait" aria-live="polite" style={{ marginTop: 18 }}>
               <h2>Engine review</h2>
               <p className="note">The engine is reviewing every move{pending && pending.total > 0 ? `: position ${Math.min(pending.done + 1, pending.total)} of ${pending.total}` : ""}. This takes a few seconds per move and runs once.</p>
               <div className="meter" aria-hidden="true"><i style={{ width: `${pending && pending.total ? (100 * pending.done) / pending.total : 4}%` }} /></div>

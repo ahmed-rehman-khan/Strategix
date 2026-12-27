@@ -43,10 +43,11 @@ def expired(clock: Clock | None, now: float) -> int | None:
 
 
 def after_move(clock: Clock, seat: int, now: float) -> Clock:
-    """`seat` has just moved: charge its thinking time, add the increment and start the opponent's clock."""
+    """`seat` has just moved: charge its thinking time, add the increment (never above the starting time) and
+    start the opponent's clock."""
     left = list(clock["left"])
     if clock["running"] == seat:
-        left[seat] = remaining(clock, seat, now) + clock["inc"] * 1000
+        left[seat] = min(clock["base"] * 1000, remaining(clock, seat, now) + clock["inc"] * 1000)
     return {**clock, "left": left, "running": 1 - seat, "since": now}
 
 

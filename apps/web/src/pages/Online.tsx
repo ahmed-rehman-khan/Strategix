@@ -12,7 +12,7 @@ import { usePlayer } from "../session";
 const GAMES: { id: OnlineGame; label: string }[] = [{ id: "tictactoe", label: "Tic-Tac-Toe" }, { id: "connect4", label: "Connect Four" }, { id: "chess", label: "Chess" }];
 const NAME: Record<OnlineGame, string> = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four", chess: "Chess" };
 const CONTROLS: { id: Control; label: string }[] = [{ id: "none", label: "No clock" }, { id: "1+1", label: "1 min" }, { id: "3+2", label: "3 min" }, { id: "5+3", label: "5 min" }, { id: "10+5", label: "10 min" }];
-const CONTROL_NOTE: Record<Control, string> = { none: "Take as long as you like.", "1+1": "1 minute each, plus 1 second per move.", "3+2": "3 minutes each, plus 2 seconds per move.", "5+3": "5 minutes each, plus 3 seconds per move.", "10+5": "10 minutes each, plus 5 seconds per move." };
+const CONTROL_NOTE: Record<Control, string> = { none: "Take as long as you like.", "1+1": "1 minute each, plus 1 second per move, up to the starting time.", "3+2": "3 minutes each, plus 2 seconds per move, up to the starting time.", "5+3": "5 minutes each, plus 3 seconds per move, up to the starting time.", "10+5": "10 minutes each, plus 5 seconds per move, up to the starting time." };
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const go = (code: string) => { window.location.hash = `#/play/${code}`; };
 
