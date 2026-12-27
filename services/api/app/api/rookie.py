@@ -1,5 +1,6 @@
 """Rookie: the chess agent you train yourself. Each player has their own; it starts untrained (every piece worth 0)
 and learns from a file of positions labelled with game results. See app/domain/agents/chess_rookie.py."""
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,6 +16,7 @@ from app.infrastructure.models import Player, RookieModel
 
 router = APIRouter(prefix="/rookie", tags=["rookie"])
 MAX_FILE = 3_000_000  # characters
+HISTORY = 8  # training runs remembered per player, newest first
 
 
 class Upload(BaseModel):
@@ -43,6 +45,10 @@ def train_rookie(body: Upload, player: Player = Depends(current_player), db: Ses
     result.update({"file": body.name, "skipped": skipped,
                    "results": {"white": int((y == 1).sum()), "black": int((y == 0).sum()), "draw": int((y == 0.5).sum())}})
     m = db.get(RookieModel, player.id)
+    run = {"file": body.name, "positions": result["positions"], "loss_after": result["loss_after"], "accuracy": result["accuracy"],
+           "values": piece_values(result["weights"]), "weights": result["weights"], "ms": result["ms"],
+           "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    result["history"] = [run, *((m.training or {}).get("history", []) if m else [])][:HISTORY]
     if m is None:
         m = RookieModel(player_id=player.id, weights=result["weights"], training=result)
         db.add(m)
@@ -70,10 +76,20 @@ def move(req: Moves, player: Player = Depends(current_player), db: Session = Dep
     m = db.get(RookieModel, player.id)
     choice = Rookie(list(m.weights) if m else [0.0] * 5).choose(p)
     legal = p.legal_moves()
-    ranked = sorted(choice.scores.items(), key=lambda kv: -kv[1])
-    options = [{"san": p.san(mv, legal), "chance": round(c, 4), "played": mv == choice.move} for mv, c in ranked[:5]]
-    if choice.move not in [mv for mv, _ in ranked[:5]]:
-        options.append({"san": p.san(choice.move, legal), "chance": round(choice.scores[choice.move], 4), "played": True})
+    ranked = sorted(choice.scores.items(), key=lambda kv: (-kv[1], kv[0] != choice.move))  # the played move leads its tie
+
+    def option(mv: int, c: float) -> dict[str, Any]:
+        reply = choice.replies.get(mv)
+        reply_san = None
+        if reply is not None:
+            p.make(mv)
+            reply_san = p.san(reply, p.legal_moves())
+            p.unmake()
+        return {"san": p.san(mv, legal), "chance": round(c, 4), "played": mv == choice.move, "reply": reply_san}
+
+    options = [option(mv, c) for mv, c in ranked[:6]]
+    if choice.move not in [mv for mv, _ in ranked[:6]]:
+        options.append(option(choice.move, choice.scores[choice.move]))
     tied = sum(1 for _, c in ranked if c >= ranked[0][1] - 1e-9)
     san = p.san(choice.move, legal)
     p.make(choice.move)

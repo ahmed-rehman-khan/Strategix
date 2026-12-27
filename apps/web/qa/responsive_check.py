@@ -556,14 +556,22 @@ def rookie_flow(page, tag: str) -> int:
         page.wait_for_selector("text=looked the same to it", timeout=15000)
         page.screenshot(path=str(OUT / f"{tag}-rookie-untrained.png"), full_page=True)
         page.set_input_files("input[type=file]", str(Path(__file__).resolve().parents[1] / "public" / "rookie-sample.csv"))
-        page.wait_for_selector("text=Play the same position again", timeout=30000)
+        page.wait_for_selector("text=to see what changed", timeout=30000)
         page.click("button:has-text('Same position again')")
-        page.wait_for_selector(".hrow.played", timeout=15000)
+        page.wait_for_selector("text=Same position, different brain", timeout=15000)
         page.wait_for_function("!document.body.innerText.includes('looked the same to it')", timeout=15000)
-        played = page.locator(".hrow.played .mono").first.inner_text().replace("\u2713", "").strip()
+        played = page.locator(".why-tbl tr.sel td").first.inner_text().replace("(played)", "").strip()
         if "xa6" not in played:
             print(f"{tag:8s} ROOKIE did not take the bishop after training: {played}")
             bad += 1
+        for panel in ("The last training run", "How each value grew", "Where it learned it", "Are its chances honest?", "Right and wrong calls", "Your training runs", "What it sees on the board"):
+            if not page.locator(f"text={panel}").count():
+                print(f"{tag:8s} ROOKIE panel missing: {panel}")
+                bad += 1
+        # the one-click samples: the shuffled file must teach it nothing
+        page.get_by_role("radio", name="Shuffled").click()
+        page.click("button:has-text('Train on this sample')")
+        page.wait_for_selector("text=no real pattern in this data", timeout=30000)
         bad += check(page, f"{tag}-rookie")
         page.screenshot(path=str(OUT / f"{tag}-rookie-trained.png"), full_page=True)
         page.click("button:has-text('Reset to untrained')")

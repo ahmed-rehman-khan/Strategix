@@ -374,16 +374,24 @@ export const chessReplay = (moves: number[]) => request<ChessFrame[]>("/games/ch
 export const recordChess = (body: { agent: "search"; label: string; human_mark: 1 | 2; moves: MoveLog[]; resigned?: boolean }) =>
   request<GameSummary>("/history/chess", post(body));
 
+export interface RookieOutcome { n: number; score: number | null }
+export interface RookieRun { file: string; positions: number; loss_after: number; accuracy: number | null; values: number[] | null; weights: number[]; ms: number; at: string }
 export interface RookieTraining {
   file: string; positions: number; train_positions: number; test_positions: number; skipped: number;
   loss_before: number; loss_after: number; accuracy: number | null; decided: number; ms: number;
-  curve: { step: number; train: number; test: number | null }[];
+  curve: { step: number; train: number; test: number | null; weights?: number[] }[];
   results: { white: number; black: number; draw: number };
+  // added later: older stored runs lack these
+  baseline?: number | null;
+  confusion?: { white_white: number; white_black: number; black_white: number; black_black: number; even: number };
+  calibration?: { from: number; to: number; predicted: number; actual: number; n: number }[];
+  evidence?: { piece: string; up: RookieOutcome; level: RookieOutcome; down: RookieOutcome }[];
+  history?: RookieRun[];
 }
 export interface RookieState { trained: boolean; pieces: string[]; weights: number[]; values: number[] | null; training: RookieTraining | null; updated_at: string | null }
 export interface RookieMove {
   move: number; san: string; tied: number; considered: number; trained: boolean; ms: number; position: ChessView;
-  options: { san: string; chance: number; played: boolean }[];
+  options: { san: string; chance: number; played: boolean; reply?: string | null }[];
 }
 export const fetchRookie = () => request<RookieState>("/rookie");
 export const trainRookie = (name: string, text: string) => request<RookieState>("/rookie/train", post({ name, text }));

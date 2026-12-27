@@ -81,6 +81,15 @@ def test_api_trains_plays_and_resets_per_player() -> None:
     assert trained["training"]["file"] == "lesson.csv" and len(trained["training"]["curve"]) > 5
     after = client.post("/rookie/move", json={"moves": FREE_BISHOP}, headers=h).json()
     assert after["san"] in ("bxa6", "Nxa6") and after["options"][0]["played"] and after["options"][0]["chance"] > 0.5
+    assert all("reply" in o for o in after["options"])  # each option names the reply it expects
+    t = trained["training"]
+    assert len(t["history"]) == 1 and t["history"][0]["file"] == "lesson.csv"
+    assert t["baseline"] is not None and sum(t["confusion"].values()) > 0 and len(t["curve"][-1]["weights"]) == 5
+    assert all(0 <= b["actual"] <= 1 and b["n"] > 0 for b in t["calibration"])
+    knight = next(e for e in t["evidence"] if e["piece"] == "knight")
+    assert knight["up"]["n"] + knight["level"]["n"] + knight["down"]["n"] == 300
+    again = client.post("/rookie/train", json={"name": "second.csv", "text": _lesson()}, headers=h).json()
+    assert [r["file"] for r in again["training"]["history"]] == ["second.csv", "lesson.csv"]  # newest first
     assert client.get("/rookie", headers=other).json()["trained"] is False  # each player has their own
     assert client.post("/rookie/reset", headers=h).json()["trained"] is False
     assert client.get("/rookie", headers=h).json()["trained"] is False

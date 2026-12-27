@@ -55,6 +55,7 @@ def sigmoid(z: float) -> float:
 class Choice:
     move: int
     scores: dict[int, float]  # root move -> predicted chance of winning for the side to move, after the best reply
+    replies: dict[int, int | None]  # root move -> the reply it expects (the one worst for it); None if the game ends
     random_pick: bool  # several moves tied for best
     ms: float
 
@@ -72,9 +73,11 @@ class Rookie:
         t0 = time.perf_counter()
         sign = 1 if p.turn == WHITE else -1
         scores: dict[int, float] = {}
+        expected: dict[int, int | None] = {}
         for m in p.legal_moves():
             p.make(m)
             replies = p.legal_moves()
+            feared: int | None = None
             if not replies:
                 worst = MATE if p.in_check() else 0.0  # checkmate wins; stalemate is an even game
             else:
@@ -85,12 +88,14 @@ class Rookie:
                     if p.in_check() and not p.legal_moves():
                         v = -MATE  # the reply mates
                     p.unmake()
-                    worst = min(worst, v)
+                    if v < worst:
+                        worst, feared = v, r
             p.unmake()
             scores[m] = worst
+            expected[m] = feared
         best = max(scores.values())
         top = [m for m, v in scores.items() if v >= best - 1e-9]
-        return Choice(rng.choice(top), {m: sigmoid(v) for m, v in scores.items()}, len(top) > 1, (time.perf_counter() - t0) * 1000)
+        return Choice(rng.choice(top), {m: sigmoid(v) for m, v in scores.items()}, expected, len(top) > 1, (time.perf_counter() - t0) * 1000)
 
 
 class DataError(ValueError):
@@ -138,7 +143,7 @@ def train(X: np.ndarray, y: np.ndarray) -> dict:
     w = np.zeros(X.shape[1])
     m = np.zeros_like(w)
     v = np.zeros_like(w)
-    curve = [{"step": 0, "train": _loss(w, Xtr, ytr), "test": _loss(w, Xte, yte) if len(yte) else None}]
+    curve = [{"step": 0, "train": _loss(w, Xtr, ytr), "test": _loss(w, Xte, yte) if len(yte) else None, "weights": [0.0] * X.shape[1]}]
     for t in range(1, STEPS + 1):
         p = 1 / (1 + np.exp(-np.clip(Xtr @ w, -60, 60)))
         g = Xtr.T @ (p - ytr) / len(ytr)
@@ -146,18 +151,54 @@ def train(X: np.ndarray, y: np.ndarray) -> dict:
         v = 0.999 * v + 0.001 * g * g
         w -= LR * (m / (1 - 0.9 ** t)) / (np.sqrt(v / (1 - 0.999 ** t)) + 1e-8)
         if t % 20 == 0:
-            curve.append({"step": t, "train": _loss(w, Xtr, ytr), "test": _loss(w, Xte, yte) if len(yte) else None})
+            curve.append({"step": t, "train": _loss(w, Xtr, ytr), "test": _loss(w, Xte, yte) if len(yte) else None,
+                          "weights": [round(float(x), 4) for x in w]})
     decisive = yte != 0.5
     pred = Xte[decisive] @ w
+    actual = yte[decisive]
     called = pred != 0
-    accuracy = float(np.mean((pred[called] > 0) == (yte[decisive][called] == 1))) if called.any() else None
+    accuracy = float(np.mean((pred[called] > 0) == (actual[called] == 1))) if called.any() else None
+    white_share = float(np.mean(actual == 1)) if len(actual) else 0.5
     return {
         "weights": [float(x) for x in w],
         "positions": int(len(y)), "train_positions": int(cut), "test_positions": int(len(yte)),
         "loss_before": curve[0]["test"] if len(yte) else curve[0]["train"], "loss_after": curve[-1]["test"] if len(yte) else curve[-1]["train"],
         "accuracy": accuracy, "decided": int(called.sum()),
+        "baseline": max(white_share, 1 - white_share) if len(actual) else None,  # always guessing the commoner winner
+        "confusion": {  # held-back decisive positions: what it predicted against who won
+            "white_white": int(np.sum((pred > 0) & (actual == 1))), "white_black": int(np.sum((pred > 0) & (actual == 0))),
+            "black_white": int(np.sum((pred < 0) & (actual == 1))), "black_black": int(np.sum((pred < 0) & (actual == 0))),
+            "even": int(np.sum(pred == 0)),
+        },
+        "calibration": calibration(Xte @ w, yte),
+        "evidence": evidence(X, y),
         "curve": curve, "ms": round((time.perf_counter() - t0) * 1000, 1),
     }
+
+
+def calibration(logits: np.ndarray, y: np.ndarray, bins: int = 10) -> list[dict]:
+    """Held-back positions grouped by the chance it gave White: what it predicted on average, and how White really
+    scored (a win 1, a draw 1/2). A well-calibrated model sits on the diagonal."""
+    p = 1 / (1 + np.exp(-np.clip(logits, -60, 60)))
+    out = []
+    for b in range(bins):
+        lo, hi = b / bins, (b + 1) / bins
+        sel = (p >= lo) & ((p < hi) if b < bins - 1 else (p <= hi))
+        if sel.sum():
+            out.append({"from": lo, "to": hi, "predicted": float(p[sel].mean()), "actual": float(y[sel].mean()), "n": int(sel.sum())})
+    return out
+
+
+def evidence(X: np.ndarray, y: np.ndarray) -> list[dict]:
+    """For each piece: how White scored when it had more of that piece than Black, fewer, or the same. This is the
+    pattern the weights are fitted to."""
+    out = []
+    for k, name in enumerate(PIECES):
+        row: dict = {"piece": name}
+        for key, sel in (("up", X[:, k] > 0), ("level", X[:, k] == 0), ("down", X[:, k] < 0)):
+            row[key] = {"n": int(sel.sum()), "score": float(y[sel].mean()) if sel.any() else None}
+        out.append(row)
+    return out
 
 
 def piece_values(weights: list[float]) -> list[float] | None:
