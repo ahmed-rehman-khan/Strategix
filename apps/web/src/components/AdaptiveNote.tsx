@@ -3,7 +3,7 @@ import { fetchAdaptive, type Adaptive, type ProfileGame } from "../api";
 
 /** The fuzzy controller's setting for the next game. Fetched when Adaptive is chosen and at every new game,
  *  then held fixed for the whole game so the difficulty never shifts mid-game. */
-export function useAdaptive(game: ProfileGame, enabled: boolean) {
+export function useAdaptive(game: ProfileGame | "chess", enabled: boolean) {
   const [a, setA] = useState<Adaptive | null>(null);
   const [failed, setFailed] = useState(false);
   const refresh = useCallback(() => {

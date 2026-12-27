@@ -16,6 +16,7 @@ export interface MoveResult {
   time_ms: number;
   scores: Record<string, number>;
   reason: string;
+  facts?: string[];
 }
 
 export interface Regression {
@@ -117,7 +118,7 @@ export async function logout() {
   await startSession();
 }
 
-export interface C4Result { move: number; value: number; depth: number; nodes: number; time_ms: number; reason: string }
+export interface C4Result { move: number; value: number; depth: number; nodes: number; time_ms: number; reason: string; facts?: string[] }
 export type Evaluation = "hand" | "learned";
 export const c4Move = (moves: number[], level: Level, evaluation: Evaluation = "hand", challenge?: number) =>
   request<C4Result>("/games/connect4/move", post({ moves, level, evaluation, challenge }));
@@ -139,9 +140,9 @@ export const labSearch = (p: { size: number; seed: number; mud: number; heuristi
 export const labCsp = (p: { size: number; seed: number; slack: number }) => request<CspLab>("/lab/csp", post(p));
 
 export interface StoredDecision {
-  id: string; game_id: string; game: "tictactoe" | "connect4"; label: string; agent: string; human_mark: 1 | 2;
+  id: string; game_id: string; game: "tictactoe" | "connect4" | "chess"; label: string; agent: string; human_mark: 1 | 2;
   when: string; ply: number; cell: number; value: number | null; reason: string | null; nodes: number; time_ms: number;
-  scores: Record<string, number> | null; before: number[];
+  scores: Record<string, number> | null; before: number[]; san?: string;
 }
 export const fetchDecisions = () => request<StoredDecision[]>("/history/decisions");
 
@@ -169,6 +170,15 @@ export interface EvalSpec {
 }
 export const fetchMlReport = () => request<MlReport>("/ml/connect4/report");
 export const fetchEvalSpec = () => request<EvalSpec>("/ml/connect4/evaluation");
+export interface ChessEvalSpec {
+  created: string; use: boolean; weights: Record<string, [number, number]>; hand: Record<string, [number, number]>; labels: Record<string, string>;
+  training: {
+    method: string; selfplay: string; train_positions: number; test_positions: number; games: number; k: number;
+    hand_test_mse: number; learned_test_mse: number; baseline_test_mse: number; loss_curve: number[]; hand_sign_accuracy: number; learned_sign_accuracy: number;
+  };
+  benchmark: { depth: number; games: number; learned_wins: number; draws: number; hand_wins: number; learned_score: number }[];
+}
+export const fetchChessEval = () => request<ChessEvalSpec>("/ml/chess/evaluation");
 
 export interface MoveReview { ply: number; by: "human" | "ai"; cell: number; best: number; label: "best" | "good" | "inaccuracy" | "mistake" | "blunder" | "forced"; loss: number; p_before: number; p_after: number }
 export interface ReviewSide { accuracy: number; counts: Record<string, number> }
@@ -245,7 +255,7 @@ export interface PlayerModels {
   markov: Record<string, { chance: number; orders: MarkovOrder[] }>;
 }
 export const fetchProfile = (game: ProfileGame) => request<Profile>(`/profile?game=${game}`);
-export const fetchAdaptive = (game: ProfileGame) => request<Adaptive>(`/profile/adaptive?game=${game}`);
+export const fetchAdaptive = (game: ProfileGame | "chess") => request<Adaptive>(`/profile/adaptive?game=${game}`);
 export const fetchPlayerModels = (game: ProfileGame) => request<PlayerModels>(`/profile/models?game=${game}`);
 
 export type GameKind = "tictactoe" | "connect4";
@@ -253,7 +263,7 @@ export type CoachTone = "good" | "warn" | "bad" | "info";
 export interface CoachAdvice { rule: string; tone: CoachTone; text: string; cells: number[] }
 export interface CoachStep { tool: string; args: Record<string, unknown>; result: string; ms: number }
 export interface CoachResult {
-  game: GameKind; hint: number; line: number[]; advice: CoachAdvice[];
+  game: GameKind | "chess"; hint: number; line: number[]; advice: CoachAdvice[]; hint_san?: string; line_san?: string[];
   outcome: { verdict: "win" | "draw" | "loss" | "estimate"; p_win: number; text: string };
   rules: { id: string; label: string; fired: boolean }[]; steps: CoachStep[]; depth: number | null; ms: number;
 }
@@ -277,6 +287,8 @@ export interface CoachExplanation {
 }
 export interface CoachStatus { enabled: boolean; providers: { name: string; model: string; resting: boolean }[]; used_today: number; daily_limit: number }
 export const explainCoach = (game: GameKind, moves: number[], humanFirst: boolean) => request<CoachExplanation>("/coach/explain", post({ game, moves, human_first: humanFirst }));
+export const askChessCoach = (moves: number[]) => request<CoachResult>("/games/chess/coach", post({ moves }));
+export const explainChessCoach = (moves: number[]) => request<CoachExplanation>("/games/chess/coach/explain", post({ moves }));
 let statusPromise: Promise<CoachStatus> | null = null;
 export const coachStatus = () => (statusPromise ??= request<CoachStatus>("/coach/status").catch((e) => { statusPromise = null; throw e; }));
 
@@ -346,7 +358,7 @@ export interface ChessView {
   legal: ChessLegal[];
   outcome: { reason: "checkmate" | "stalemate" | "material" | "repetition" | "fifty"; winner: 0 | 1 | null; text: string } | null;
 }
-export type ChessLevel = "easy" | "medium" | "hard";
+export type ChessLevel = "easy" | "medium" | "hard" | "adaptive";
 export interface ChessCandidate { san: string; value: number; played: boolean; exact: boolean } // inexact: an upper bound
 export interface ChessReply {
   move: number; san: string; uci: string; value: number; depth: number; nodes: number; time_ms: number;
@@ -356,7 +368,7 @@ export interface ChessReply {
 export interface ChessOpinion { algorithm: string; san: string; move: number; value: number; nodes: number; time_ms: number }
 export interface ChessFrame { board: number[]; san: string | null; check: boolean; from: number | null; to: number | null }
 export const chessPosition = (moves: number[]) => request<ChessView>("/games/chess/position", post({ moves }));
-export const chessMove = (moves: number[], level: ChessLevel) => request<ChessReply>("/games/chess/move", post({ moves, level }));
+export const chessMove = (moves: number[], level: ChessLevel, challenge?: number) => request<ChessReply>("/games/chess/move", post({ moves, level, challenge }));
 export const chessCompare = (moves: number[]) => request<{ opinions: ChessOpinion[] }>("/games/chess/compare", post({ moves }));
 export const chessReplay = (moves: number[]) => request<ChessFrame[]>("/games/chess/replay", post({ moves }));
 export const recordChess = (body: { agent: "search"; label: string; human_mark: 1 | 2; moves: MoveLog[]; resigned?: boolean }) =>

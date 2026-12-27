@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchEvalSpec, fetchMlReport, type EvalSpec, type MlModel, type MlReport, type MatchTally } from "../api";
+import { fetchChessEval, fetchEvalSpec, fetchMlReport, type ChessEvalSpec, type EvalSpec, type MlModel, type MlReport, type MatchTally } from "../api";
 import { Seg } from "../components/Seg";
 
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
@@ -229,8 +229,70 @@ function EvalTab({ e }: { e: EvalSpec }) {
   );
 }
 
+function ChessTab() {
+  const [e, setE] = useState<ChessEvalSpec | null>(null);
+  const [state, setState] = useState<"loading" | "missing" | "failed" | "ok">("loading");
+  useEffect(() => { fetchChessEval().then((r) => { setE(r); setState("ok"); }).catch((x: unknown) => setState(String(x).includes("404") || String(x).includes("not been trained") ? "missing" : "failed")); }, []);
+  if (state === "loading") return <p className="note">Loading…</p>;
+  if (state === "missing") return <section className="card"><h2>A learned evaluation for chess</h2><p className="note flush">Not trained yet.</p></section>;
+  if (!e) return <p className="err">Could not load the chess evaluation.</p>;
+  const t = e.training;
+  const maxMse = t.baseline_test_mse;
+  const feats = Object.keys(e.weights);
+  const curve = t.loss_curve;
+  const lo = Math.min(...curve), hi = Math.max(...curve);
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2>A learned evaluation for chess</h2>
+        <p className="note flush">The chess engine scores a position as a weighted sum of {feats.length} features (material, pawn structure, rook files, king shelter), each with one weight for the middlegame and one for the endgame. Those {feats.length * 2} weights started from hand-set values and were then tuned on {num(t.train_positions)} positions from {num(t.games)} self-play games: a logistic model turns the score into a predicted result, and the weights were fitted to the games' real results (Texel tuning, fitted by the Adam optimiser with a pull towards the hand-set values). {num(t.test_positions)} positions from games held out from training measure the result.</p>
+        <h3>How well does the score predict the result?</h3>
+        <p className="note flush">Mean squared error of the predicted result on the held-out games (lower is better; the bars are scaled to always guessing the average result).</p>
+        <Bar label="Learned weights" value={t.learned_test_mse / maxMse} note={t.learned_test_mse.toFixed(4)} tone="var(--accent)" />
+        <Bar label="Hand-set weights" value={t.hand_test_mse / maxMse} note={t.hand_test_mse.toFixed(4)} tone="var(--line-strong)" />
+        <Bar label="Always guess the average" value={1} note={t.baseline_test_mse.toFixed(4)} tone="var(--line-strong)" />
+        <p className="note">Picking the winner of decided games from the sign of the score: learned {pct(t.learned_sign_accuracy)}, hand-set {pct(t.hand_sign_accuracy)}.</p>
+        {curve.length > 1 && (
+          <>
+            <h3>Training error, step by step</h3>
+            <svg className="chart" viewBox="0 0 520 120" role="img" aria-label="Training error falling over the optimisation steps">
+              <path className="ln a" d={curve.map((v, i) => `${i ? "L" : "M"}${10 + (i / (curve.length - 1)) * 500} ${10 + (hi === lo ? 50 : ((hi - v) / (hi - lo)) * 100)}`).join(" ")} />
+            </svg>
+            <p className="note flush">From {curve[0].toFixed(4)} to {curve[curve.length - 1].toFixed(4)} on the training positions.</p>
+          </>
+        )}
+      </section>
+      <section className="card">
+        <h2>Does it win games?</h2>
+        <p className="note flush">The engine with learned weights against the engine with hand-set weights at the same depth, alternating colours, from varied book openings. The engine only switches to the learned weights if they score at least 50% in every match.</p>
+        {e.benchmark.length === 0 ? <p className="note">No benchmark has been run yet.</p> : (
+          <div className="scroll">
+            <table className="tbl dense static">
+              <thead><tr><th>Depth</th><th>Games</th><th>Learned won / drawn / lost</th><th>Learned score</th></tr></thead>
+              <tbody>{e.benchmark.map((b) => <tr key={b.depth}><td>{b.depth}</td><td>{b.games}</td><td>{b.learned_wins} / {b.draws} / {b.hand_wins}</td><td className={b.learned_score >= 0.5 ? "ok" : "bad"}>{pct(b.learned_score)}</td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+        <p className="note"><b>{e.use ? "In use:" : "Not in use:"}</b> {e.use ? "the engine plays with the learned weights." : "the engine keeps the hand-set weights, because the learned ones did not do at least as well in every match."}</p>
+      </section>
+      <section className="card">
+        <h2>Weights, hand-set and learned</h2>
+        <p className="note flush">Centipawns (100 = one pawn) per unit of each feature, from white's side.</p>
+        <div className="scroll">
+          <table className="tbl dense static">
+            <thead><tr><th>Feature</th><th>Middlegame: hand → learned</th><th>Endgame: hand → learned</th></tr></thead>
+            <tbody>{feats.map((f) => (
+              <tr key={f}><td className="name">{e.labels[f] ?? f}</td><td>{e.hand[f][0]} → <b>{e.weights[f][0]}</b></td><td>{e.hand[f][1]} → <b>{e.weights[f][1]}</b></td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export default function MlLab() {
-  const [tab, setTab] = useState<"data" | "models" | "eval">("data");
+  const [tab, setTab] = useState<"data" | "models" | "eval" | "chess">("data");
   const [report, setReport] = useState<MlReport | null>(null);
   const [spec, setSpec] = useState<EvalSpec | null>(null);
   const [failed, setFailed] = useState(false);
@@ -238,12 +300,12 @@ export default function MlLab() {
   return (
     <>
       <h1>ML Lab</h1>
-      <p className="sub">Supervised learning on real Connect Four data, trained offline, with every result measured on positions the models never saw.</p>
+      <p className="sub">Supervised learning on real Connect Four data and on chess self-play games, trained offline, with every result measured on positions the models never saw.</p>
       <div className="stack">
-        <Seg label="ML Lab section" value={tab} onChange={setTab} options={[{ id: "data", label: "Data and preprocessing" }, { id: "models", label: "Model comparison" }, { id: "eval", label: "Learned evaluation" }]} />
+        <Seg label="ML Lab section" value={tab} onChange={setTab} options={[{ id: "data", label: "Data and preprocessing" }, { id: "models", label: "Model comparison" }, { id: "eval", label: "Learned evaluation" }, { id: "chess", label: "Chess evaluation" }]} />
         {failed && <p className="err">Could not load the results. Check your connection and try again.</p>}
         {!report && !failed && <p className="note">Loading…</p>}
-        {report && spec && (tab === "data" ? <DataTab r={report} /> : tab === "models" ? <ModelsTab r={report} /> : <EvalTab e={spec} />)}
+        {tab === "chess" ? <ChessTab /> : report && spec && (tab === "data" ? <DataTab r={report} /> : tab === "models" ? <ModelsTab r={report} /> : <EvalTab e={spec} />)}
       </div>
     </>
   );

@@ -2,10 +2,13 @@
 moves (with their notation) and the result, and every request is checked by replaying the moves on the server."""
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.api.deps import client_id
+from app.application.coach import chess_coach_explanation
 from app.domain.agents.chess_book import opening_name
+from app.domain.coach.chess_coach import advise_chess
 from app.domain.agents.chess_compare import opinions
 from app.domain.agents.chess_explain import describe
 from app.domain.agents.chess_search import MATE, ChessAgent
@@ -132,6 +135,25 @@ def compare(req: Moves) -> dict[str, Any]:
     legal = p.legal_moves()
     return {"opinions": [{"algorithm": o.algorithm, "san": p.san(o.move, legal), "move": o.move, "value": o.value,
                           "nodes": o.nodes, "time_ms": o.time_ms} for o in opinions(p)]}
+
+
+@router.post("/coach")
+def coach(req: Moves) -> dict[str, Any]:
+    """The rule-based chess coach for the side to move: advice and the engine's suggested move, with its tool calls."""
+    p = replay(req.moves)
+    if p.outcome():
+        raise HTTPException(422, "The game is already over.")
+    return advise_chess(req.moves)
+
+
+@router.post("/coach/explain")
+def coach_explain(req: Moves, request: Request) -> dict[str, Any]:
+    """The language-model chess coach, grounded in the rule coach's facts; falls back to them when no model is
+    available or its text fails the checks."""
+    p = replay(req.moves)
+    if p.outcome():
+        raise HTTPException(422, "The game is already over.")
+    return chess_coach_explanation(req.moves, client_id(request))
 
 
 @router.post("/replay")

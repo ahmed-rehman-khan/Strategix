@@ -306,6 +306,13 @@ def chess_flow(page, tag: str) -> int:
         page.screenshot(path=str(OUT / f"{tag}-chess-thinking.png"), full_page=True)
         page.click("button:has-text('Take back')")
         page.wait_for_function(f"{sans} === 4", timeout=10000)
+        # The coach: advice, with its suggested move marked on the board.
+        page.click("button:has-text('Ask the coach')")
+        page.wait_for_selector(".coach .advice li", timeout=20000)
+        if page.locator(".chess .sq.hint").count() != 2:
+            print(f"{tag:30s} the coach's move is not marked on the board"); problems += 1
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(OUT / f"{tag}-chess-coach.png"), full_page=True)
         # 4. Changing the level mid-game asks first.
         page.click("button[role='radio']:has-text('Medium')")
         if not page.locator(".confirm-row").is_visible():
@@ -329,8 +336,30 @@ def chess_flow(page, tag: str) -> int:
         page.locator(".san-list button").nth(2).click()
         page.wait_for_selector(".move-verdict", timeout=5000)
         page.wait_for_timeout(900)
+        page.click("button:has-text('Write the report')")
+        page.wait_for_selector(".ai-say, .ai-off", timeout=30000)
+        page.wait_for_timeout(500)
         page.screenshot(path=str(OUT / f"{tag}-chess-replay.png"), full_page=True)
-        return problems + check(page, f"{tag}-chess-replay")
+        problems += check(page, f"{tag}-chess-replay")
+        # The Inspector lists the engine's chess moves, with the board it saw.
+        page.goto(f"{WEB}/#/inspector")
+        page.click("button[role='radio']:has-text('Chess')")
+        page.wait_for_selector(".detail .chess .pc", timeout=15000)
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(OUT / f"{tag}-inspector-chess.png"), full_page=True)
+        problems += check(page, f"{tag}-inspector-chess")
+        # The ML Lab's chess evaluation tab.
+        page.goto(f"{WEB}/#/ml")
+        page.click("button[role='radio']:has-text('Chess evaluation')")
+        page.wait_for_selector("h2:has-text('A learned evaluation for chess')", timeout=15000)
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(OUT / f"{tag}-ml-chess.png"), full_page=True)
+        problems += check(page, f"{tag}-ml-chess")
+        # Adaptive: the fuzzy controller's setting is shown.
+        page.goto(f"{WEB}/#/chess")
+        page.click("button[role='radio']:has-text('Adaptive')")
+        page.wait_for_selector("p.note:has-text('Challenge')", timeout=15000)
+        return problems
     except Exception as exc:  # noqa: BLE001
         page.screenshot(path=str(OUT / f"{tag}-chess-fail.png"), full_page=True)
         print(f"{tag:30s} CHESS FLOW FAILED: {str(exc).splitlines()[0][:160]}")

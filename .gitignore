@@ -12,3 +12,6 @@ __pycache__/
 
 .env.*
 !.env.example
+
+# chess self-play training data (regenerate with python -m app.training.chess_tune gen)
+services/api/data/chess_selfplay.npz

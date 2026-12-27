@@ -7,10 +7,13 @@ built from the same facts, is shown instead.
 """
 import re
 import time
-from typing import Any
+from typing import Any, Literal
 
 from app.domain.coach.llm_coach import THREAT_WORDS, Chat, ChatFailed, mentioned
-from app.domain.coach.tools import GameKind, place
+from app.domain.coach.tools import place
+
+ReportKind = Literal["tictactoe", "connect4", "chess"]
+GAME_NAME = {"tictactoe": "Tic-Tac-Toe", "connect4": "Connect Four", "chess": "Chess"}
 
 MAX_CHARS = 1100
 TURNING_MIN = 0.1  # a swing smaller than 10 points is not called a turning point
@@ -37,7 +40,7 @@ SYSTEM = (
     "You are the coach on Strategix, a site for learning board games against AI. Write a short report on a finished "
     "game for the player: 3 to 5 sentences (at most 120 words), plain text, no lists, headings or markdown. You cannot "
     "see the board: use only the facts below, copy numbers exactly as written, and name moves exactly as written (for "
-    "example 'column 4' or 'the top-left square'). Never describe threats, lines or pieces. Say how the game went, "
+    "example 'column 4', 'the top-left square' or, in chess, 'Nf3'). Never describe threats, lines or pieces. Say how the game went, "
     "name the turning point given in the facts if there is one (call no other move decisive or the turning point), and end with one concrete lesson taken from the facts. Point to every "
     "moment as 'at move N', with the move numbers from the facts, instead of words for parts of the game. Compare "
     "chances only with the numbers given. Do not mention errors other than those listed. Be honest and encouraging."
@@ -52,12 +55,29 @@ def _join(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tuple[list[str], set[int]]:
+def move_name(kind: ReportKind, m: dict[str, Any], key: str = "cell") -> str:
+    """A move from the review as the report writes it: a square, a column, or chess notation (stored by the review,
+    since chess notation depends on the position)."""
+    if kind == "chess":
+        return (m["san"] if key == "cell" else m.get("best_san") or "").rstrip("+#")
+    return place(kind, m[key])
+
+
+def names_in(kind: ReportKind, text: str) -> set[str] | None:
+    """Every move the text names, written as `move_name` writes them; None if it names an impossible column."""
+    if kind == "chess":
+        from app.domain.coach.chess_llm_coach import tokens
+        return {t.rstrip("+#") for t in tokens(text)}
+    found = mentioned(kind, text)
+    return None if found is None else {place(kind, m) for m in found}
+
+
+def report_facts(kind: ReportKind, analysis: dict[str, Any], opponent: str) -> tuple[list[str], set[str]]:
     """Fact sentences for the model and the template, and every move they name."""
     moves, summary = analysis["moves"], analysis["summary"]
     human = [m for m in moves if m["by"] == "human"]
-    named: set[int] = set()
-    game = "Tic-Tac-Toe" if kind == "tictactoe" else "Connect Four"
+    named: set[str] = set()
+    game = GAME_NAME[kind]
     clean = sum(m["label"] in ("best", "good") for m in human)
     facts = [
         f"Game: {game} against the AI player '{opponent}'. The player {RESULT_WORDS[analysis['result']]} after {len(moves)} moves in total.",
@@ -85,13 +105,13 @@ def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tup
             facts.append(f"The player's chance of winning with best play started at {start} and ended at {end}.")
     for ply in sorted(analysis["critical"]):
         m = moves[ply]
-        named.update((m["cell"], m["best"]))
+        named.update((move_name(kind, m), move_name(kind, m, "best")))
         if m["by"] == "human":
-            facts.append(f"Move {ply + 1}, the player's {m['label']}: the player played {place(kind, m['cell'])} where the engine preferred "
-                         f"{place(kind, m['best'])}; the player's chance of winning fell from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
+            facts.append(f"Move {ply + 1}, the player's {m['label']}: the player played {move_name(kind, m)} where the engine preferred "
+                         f"{move_name(kind, m, 'best')}; the player's chance of winning fell from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
         else:  # the AI's error helps the player, so the player's chance rises
-            facts.append(f"Move {ply + 1}, the AI's {m['label']} (not the player's): the AI played {place(kind, m['cell'])} where the engine "
-                         f"preferred {place(kind, m['best'])}; the player's chance of winning rose from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
+            facts.append(f"Move {ply + 1}, the AI's {m['label']} (not the player's): the AI played {move_name(kind, m)} where the engine "
+                         f"preferred {move_name(kind, m, 'best')}; the player's chance of winning rose from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
     if not analysis["critical"]:
         facts.append("No move by either side gave away much.")
     tp = turning_point(analysis)
@@ -104,7 +124,7 @@ def report_facts(kind: GameKind, analysis: dict[str, Any], opponent: str) -> tup
         facts.append("There was no clear turning point.")
     worst = next((moves[p] for p in analysis["critical"] if moves[p]["by"] == "human"), None)
     if worst:
-        facts.append(f"Lesson: at move {worst['ply'] + 1}, {place(kind, worst['best'])} was the move to find.")
+        facts.append(f"Lesson: at move {worst['ply'] + 1}, {move_name(kind, worst, 'best')} was the move to find.")
     elif analysis["result"] != "win":
         facts.append("Lesson: the player made no costly move; the result came from the AI's accurate play.")
     else:
@@ -130,7 +150,7 @@ def turning_point(analysis: dict[str, Any]) -> tuple[dict[str, Any], float] | No
     return (best[1], best[2]) if best else None
 
 
-def template_report(kind: GameKind, analysis: dict[str, Any], opponent: str) -> str:
+def template_report(kind: ReportKind, analysis: dict[str, Any], opponent: str) -> str:
     """The plain report, from the same review, shown when no model is available or its text fails the checks."""
     moves, summary = analysis["moves"], analysis["summary"]
     out = [f"You {RESULT_WORDS[analysis['result']]} against {opponent} after {len(moves)} moves, with "
@@ -142,17 +162,17 @@ def template_report(kind: GameKind, analysis: dict[str, Any], opponent: str) -> 
         out.append(f"The turning point was move {tp[0]['ply'] + 1}, when your chance of winning went from {_pct(tp[1])} to {_pct(tp[0]['p_after'])}.")
     if mine:
         m = mine[0]
-        out.append(f"Your costliest move was move {m['ply'] + 1}: you played {place(kind, m['cell'])}, but "
-                   f"{place(kind, m['best'])} was the move to find, and your chance of winning fell from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
+        out.append(f"Your costliest move was move {m['ply'] + 1}: you played {move_name(kind, m)}, but "
+                   f"{move_name(kind, m, 'best')} was the move to find, and your chance of winning fell from {_pct(m['p_before'])} to {_pct(m['p_after'])}.")
     else:
         out.append("None of your moves gave away much.")
     if theirs:
         m = theirs[0]
-        out.append(f"The AI slipped too, at move {m['ply'] + 1} ({place(kind, m['cell'])} instead of {place(kind, m['best'])}).")
+        out.append(f"The AI slipped too, at move {m['ply'] + 1} ({move_name(kind, m)} instead of {move_name(kind, m, 'best')}).")
     return " ".join(out)
 
 
-def check_report(kind: GameKind, text: str, facts: list[str], named: set[int], result: str, turning: int | None = None) -> list[str]:
+def check_report(kind: ReportKind, text: str, facts: list[str], named: set[str], result: str, turning: int | None = None) -> list[str]:
     """Reasons to reject the model's report (empty list means it passed)."""
     problems = []
     joined = "\n".join(facts)
@@ -178,19 +198,24 @@ def check_report(kind: GameKind, text: str, facts: list[str], named: set[int], r
             break
     if _CONTRADICTS[result].search(text):
         problems.append("contradicted the result")
+    if kind == "chess":  # the digits inside moves (Nf3, e4) are checked as moves below, not as numbers
+        from app.domain.coach.chess_llm_coach import _TOKEN
+        joined, plain = _TOKEN.sub(" ", joined), _TOKEN.sub(" ", text)
+    else:
+        plain = text
     known = {float(n) for n in _NUMBER.findall(joined)}  # compared as values, so "100%" matches "100.0%"
-    stray = sorted({n for n in _NUMBER.findall(text) if float(n) not in known}, key=float)
+    stray = sorted({n for n in _NUMBER.findall(plain) if float(n) not in known}, key=float)
     if stray:
         problems.append("used numbers that are not in the facts: " + ", ".join(stray))
-    moves = mentioned(kind, text)
+    moves = names_in(kind, text)
     if moves is None:
         problems.append("named a column that does not exist")
     elif moves - named:
-        problems.append("named moves the review does not mention: " + ", ".join(place(kind, m) for m in sorted(moves - named)))
+        problems.append("named moves the review does not mention: " + ", ".join(sorted(moves - named)))
     return problems
 
 
-def write_report(kind: GameKind, analysis: dict[str, Any], opponent: str, chat: Chat) -> dict[str, Any]:
+def write_report(kind: ReportKind, analysis: dict[str, Any], opponent: str, chat: Chat) -> dict[str, Any]:
     t0 = time.perf_counter()
     facts, named = report_facts(kind, analysis, opponent)
     fallback = template_report(kind, analysis, opponent)

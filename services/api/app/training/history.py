@@ -19,12 +19,14 @@ FILES = {  # model id -> its file
     "connect4-eval": "connect4_eval.json",
     "connect4-ml": "connect4_ml_report.json",
     "player-models": "player_models.json",
+    "chess-eval": "chess_eval.json",
 }
 LABELS = {
     "tictactoe-qlearning": "Tic-Tac-Toe Q-learning agent",
     "connect4-eval": "Connect Four learned evaluation",
     "connect4-ml": "Connect Four classifiers (UCI data)",
     "player-models": "Player models (clusters, anomaly, HMM)",
+    "chess-eval": "Chess learned evaluation",
 }
 
 

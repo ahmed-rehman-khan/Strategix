@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { coachStatus, explainCoach, type CoachExplanation, type CoachResult, type GameKind } from "../api";
+import { coachStatus, explainChessCoach, explainCoach, type CoachExplanation, type CoachResult, type GameKind } from "../api";
 
 const CELLS = ["top-left", "top", "top-right", "left", "centre", "right", "bottom-left", "bottom", "bottom-right"];
 export const placeName = (game: GameKind, move: number) => (game === "tictactoe" ? CELLS[move] : `column ${move + 1}`);
@@ -7,10 +7,12 @@ export const placeName = (game: GameKind, move: number) => (game === "tictactoe"
 const TOOL_NAMES: Record<string, string> = {
   legal_moves: "legal moves", winning_moves: "winning moves", threats_after: "threats after a move", gives_away: "columns that give a win away",
   evaluate_moves: "engine evaluation", best_line: "engine line", review_move: "review your last move",
+  engine_search: "engine search", last_move_facts: "what the last move did", hanging_pieces: "pieces that can be taken",
+  moves_that_give_material: "moves that give material away", move_facts: "what the suggested move does",
 };
 
-function args(a: Record<string, unknown>, game: GameKind) {
-  return Object.entries(a).map(([k, v]) => (k === "move" && typeof v === "number" ? placeName(game, v) : `${k} = ${String(v)}`)).join(", ");
+function args(a: Record<string, unknown>, game: GameKind | "chess") {
+  return Object.entries(a).map(([k, v]) => (k === "move" && typeof v === "number" && game !== "chess" ? placeName(game, v) : `${k} = ${String(v)}`)).join(", ");
 }
 
 /** The coach's advice for the player to move, with the tool calls and rules behind it on request. */
@@ -27,7 +29,8 @@ export function CoachCard({ result, error, busy, moves, humanFirst }: { result: 
       .then((st) => {
         if (!live || !st.enabled) return;
         setAiState("loading");
-        return explainCoach(result.game, moves, humanFirst).then((r) => { if (live) { setAi(r); setAiState("done"); } });
+        const ask = result.game === "chess" ? explainChessCoach(moves) : explainCoach(result.game, moves, humanFirst);
+        return ask.then((r) => { if (live) { setAi(r); setAiState("done"); } });
       })
       .catch(() => { if (live) setAiState("failed"); });
     return () => { live = false; };
@@ -51,9 +54,10 @@ export function CoachCard({ result, error, busy, moves, humanFirst }: { result: 
           <ul className="advice">
             {result.advice.map((a, i) => <li key={i} className={`tone-${a.tone}`}><span className="dot" aria-hidden="true" />{a.text}</li>)}
           </ul>
-          {result.line.length > 0 && (
-            <p className="note">Engine line: {result.line.map((m, i) => `${i % 2 === 0 ? "you" : "AI"} ${placeName(result.game, m)}`).join(" → ")}</p>
+          {result.game !== "chess" && result.line.length > 0 && (
+            <p className="note">Engine line: {result.line.map((m, i) => `${i % 2 === 0 ? "you" : "AI"} ${placeName(result.game as GameKind, m)}`).join(" → ")}</p>
           )}
+          {result.game === "chess" && (result.line_san?.length ?? 0) > 0 && <p className="note">Engine line: {result.line_san!.join(" ")}</p>}
           <p className="note">{result.outcome.text}</p>
           <button className="link coach-more" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
             {open ? "Hide how the coach decided" : "How the coach decided"}

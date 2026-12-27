@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { compareSearch, fetchBenchmark, fetchDecisions, fetchRegression, type BenchRow, type Compare, type Metric, type Regression, type StoredDecision } from "../api";
 import { buildGrid, C4Board } from "../components/C4Board";
+import { ChessBoard } from "../components/ChessBoard";
 import { Grid } from "../components/Grid";
 import { Seg } from "../components/Seg";
 import { useDecisions, type Decision } from "../decisions";
@@ -10,17 +11,28 @@ import { usePlayer } from "../session";
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const PRESET = [0, 0, 0, 0, 1, 0, 0, 0, 0];
-const SHORT: Record<string, string> = { win: "win", block: "block", forced_win: "forced win", lost: "lost", solid: "best", slip: "slip", centre: "centre", corner: "corner", side: "side", learned: "learned" };
-const GAME_NAME = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four" };
+const SHORT: Record<string, string> = { win: "win", block: "block", forced_win: "forced win", lost: "lost", solid: "best", slip: "slip", centre: "centre", corner: "corner", side: "side", learned: "learned", book: "book", search: "search" };
+const GAME_NAME = { tictactoe: "Tic-Tac-Toe", connect4: "Connect Four", chess: "Chess" };
+const CHESS_WHY: Record<string, string> = {
+  book: "Played from its opening book, without searching.",
+  slip: "A deliberate slip: at this level it sometimes plays a weaker move on purpose.",
+  forced_win: "Its search found a forced checkmate.",
+  lost: "Its search saw a forced checkmate against it, so it chose the move that resists longest.",
+  search: "The move its search rated highest. Open it in the replay to see the engine's review of the game.",
+};
+const moveName = (r: { game: string; cell: number; san?: string }) => (r.game === "chess" ? r.san ?? "–" : `${r.game === "connect4" ? "col" : "cell"} ${r.cell + 1}`);
+const evalText = (r: { game: string; value: number | null }) => r.value === null ? "–"
+  : r.game === "chess" ? (Math.abs(r.value) >= 99000 ? (r.value > 0 ? "mate" : "mated") : `${r.value > 0 ? "+" : ""}${(r.value / 100).toFixed(2)}`)
+    : Math.abs(r.value) >= 1000 ? (r.value > 0 ? "win" : "loss") : r.value.toFixed(1);
 
 interface Row {
-  key: string; live: boolean; game: "tictactoe" | "connect4"; label: string; family: string; when: number; ply: number;
+  key: string; live: boolean; game: "tictactoe" | "connect4" | "chess"; san?: string; label: string; family: string; when: number; ply: number;
   cell: number; value: number | null; reason: string | null; nodes: number; time_ms: number;
   scores: Record<string, number> | null; before: number[]; humanMark: 1 | 2; gameId?: string;
 }
 const family = (label: string) => label.split(" ·")[0];
 const fromStored = (d: StoredDecision): Row => ({
-  key: d.id, live: false, game: d.game, label: d.label, family: family(d.label), when: Date.parse(d.when), ply: d.ply, cell: d.cell,
+  key: d.id, live: false, game: d.game, san: d.san, label: d.label, family: family(d.label), when: Date.parse(d.when), ply: d.ply, cell: d.cell,
   value: d.value, reason: d.reason, nodes: d.nodes, time_ms: d.time_ms, scores: d.scores, before: d.before, humanMark: d.human_mark, gameId: d.game_id,
 });
 const fromLive = (d: Decision): Row => ({
@@ -106,19 +118,20 @@ function Scatter({ rows, selected, onSelect }: { rows: Row[]; selected?: string;
         {range(x0, x1).map((t) => <text key={`x${t}`} className="ax" x={sx(t)} y={H - 10} textAnchor="middle">{fmt(10 ** t)}</text>)}
         {pts.map((r) => {
           const x = sx(Math.log10(r.nodes)), y = sy(Math.log10(r.time_ms));
-          const cls = `pt2 ${r.game === "connect4" ? "c4" : ""} ${r.key === selected ? "sel" : ""}`;
+          const cls = `pt2 ${r.game === "connect4" ? "c4" : r.game === "chess" ? "ch" : ""} ${r.key === selected ? "sel" : ""}`;
+          if (r.game === "chess") return <polygon key={r.key} className={cls} points={`${x},${y - 5.5} ${x + 5.5},${y} ${x},${y + 5.5} ${x - 5.5},${y}`} onClick={() => onSelect(r.key)}><title>{r.label}</title></polygon>;
           return r.game === "connect4"
             ? <rect key={r.key} className={cls} x={x - 4} y={y - 4} width="8" height="8" onClick={() => onSelect(r.key)}><title>{r.label}</title></rect>
             : <circle key={r.key} className={cls} cx={x} cy={y} r="4.5" onClick={() => onSelect(r.key)}><title>{r.label}</title></circle>;
         })}
       </svg>
-      <p className="legend"><i className="k a" />Tic-Tac-Toe <i className="k sq" />Connect Four · positions searched (x) against time (y), both on log scales</p>
+      <p className="legend"><i className="k a" />Tic-Tac-Toe <i className="k sq" />Connect Four <i className="k dia" />Chess · positions searched (x) against time (y), both on log scales</p>
     </>
   );
 }
 
 function Explorer({ rows }: { rows: Row[] }) {
-  const [game, setGame] = useState<"all" | "tictactoe" | "connect4">("all");
+  const [game, setGame] = useState<"all" | "tictactoe" | "connect4" | "chess">("all");
   const [fam, setFam] = useState<"all" | "Search AI" | "Learning AI" | "Reflex AI">("all");
   const [sel, setSel] = useState<string | undefined>();
   const shown = rows.filter((r) => (game === "all" || r.game === game) && (fam === "all" || r.family === fam));
@@ -132,7 +145,7 @@ function Explorer({ rows }: { rows: Row[] }) {
       <div className="insp-grid">
         <section className="card">
           <div className="ctrl first">
-            <Seg label="Game" value={game} onChange={setGame} options={[{ id: "all", label: "All games" }, { id: "tictactoe", label: "Tic-Tac-Toe" }, { id: "connect4", label: "Connect Four" }]} />
+            <Seg label="Game" value={game} onChange={setGame} options={[{ id: "all", label: "All games" }, { id: "tictactoe", label: "Tic-Tac-Toe" }, { id: "connect4", label: "Connect Four" }, { id: "chess", label: "Chess" }]} />
             <Seg label="Agent" value={fam} onChange={setFam} options={[{ id: "all", label: "All agents" }, { id: "Search AI", label: "Search" }, { id: "Learning AI", label: "Learning" }, { id: "Reflex AI", label: "Reflex" }]} />
           </div>
           {shown.length === 0 ? <p className="note">No decisions yet. Play a game and every AI move appears here.</p> : (
@@ -144,8 +157,8 @@ function Explorer({ rows }: { rows: Row[] }) {
                     <tr key={r.key} className={r.key === picked?.key ? "sel" : ""} onClick={() => setSel(r.key)}>
                       <td>{r.live ? <><i className="live-dot" />live</> : new Date(r.when).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
                       <td>{GAME_NAME[r.game]}</td><td className="name">{r.label}</td>
-                      <td>{r.game === "connect4" ? "col" : "cell"} {r.cell + 1}</td><td>{SHORT[r.reason ?? "solid"] ?? r.reason}</td>
-                      <td>{r.value === null ? "–" : Math.abs(r.value) >= 1000 ? (r.value > 0 ? "win" : "loss") : r.value.toFixed(1)}</td>
+                      <td>{moveName(r)}</td><td>{SHORT[r.reason ?? "solid"] ?? r.reason}</td>
+                      <td>{evalText(r)}</td>
                       <td>{r.nodes ? r.nodes.toLocaleString() : "–"}</td><td>{r.time_ms}</td>
                     </tr>
                   ))}
@@ -158,13 +171,15 @@ function Explorer({ rows }: { rows: Row[] }) {
           <h2>{picked ? picked.label : "Decision detail"}</h2>
           {!picked ? <p className="note">Select a move to see what the AI saw.</p> : (
             <>
-              {picked.game === "tictactoe"
+              {picked.game === "chess"
+                ? <div className="c4-mini"><ChessBoard board={picked.before} mine={picked.humanMark === 1 ? 1 : -1} legal={[]} onMove={() => {}} last={{ from: Math.floor(picked.cell / 64) % 64, to: picked.cell % 64 }} animate={false} /></div>
+                : picked.game === "tictactoe"
                 ? <div className="entry"><Grid board={picked.before} pick={picked.cell} pickMark={picked.humanMark === 1 ? 2 : 1} scores={picked.scores} /><p className="note">Numbers are the value the AI gave each open cell.</p></div>
                 : <div className="c4-mini"><C4Board grid={buildGrid([...picked.before, picked.cell])} mine={picked.humanMark} /></div>}
-              <p className="why">{REASONS[picked.reason ?? "solid"] ?? REASONS.solid}</p>
+              <p className="why">{picked.game === "chess" ? `${picked.san}: ${CHESS_WHY[picked.reason ?? "search"] ?? CHESS_WHY.search}` : REASONS[picked.reason ?? "solid"] ?? REASONS.solid}</p>
               <dl>
                 <dt>Game</dt><dd>{GAME_NAME[picked.game]}{picked.ply >= 0 ? `, move ${picked.ply + 1}` : ", in progress"}</dd>
-                <dt>Evaluation</dt><dd>{picked.value === null ? "–" : picked.value.toFixed(2)}</dd>
+                <dt>Evaluation</dt><dd>{picked.game === "chess" ? `${evalText(picked)}${picked.value !== null && Math.abs(picked.value) < 99000 ? " pawns" : ""}` : picked.value === null ? "–" : picked.value.toFixed(2)}</dd>
                 <dt>Positions</dt><dd>{picked.nodes ? picked.nodes.toLocaleString() : "no search"}</dd>
                 <dt>Time</dt><dd>{picked.time_ms} ms</dd>
               </dl>

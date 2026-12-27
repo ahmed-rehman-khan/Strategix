@@ -104,5 +104,28 @@
    "clusters": 2,
    "anomaly_auc": 0.6727
   }
+ },
+ {
+  "model": "chess-eval",
+  "recorded_at": "2026-12-27T07:19:26+00:00",
+  "source": "training script",
+  "trained_at": "2026-12-27T07:19:26+00:00",
+  "positions": 54911,
+  "games": 799,
+  "learned_test_mse": 0.133731,
+  "hand_test_mse": 0.132095,
+  "in_use": false
+ },
+ {
+  "model": "chess-eval",
+  "recorded_at": "2026-12-27T07:26:49+00:00",
+  "source": "training script",
+  "trained_at": "2026-12-27T07:19:26+00:00",
+  "positions": 54911,
+  "games": 799,
+  "learned_test_mse": 0.133731,
+  "hand_test_mse": 0.132095,
+  "in_use": false,
+  "score_vs_hand_depth2": 0.385
  }
 ]

@@ -20,7 +20,7 @@ FEATURE_LABELS = {
     "score": "Result (win 1, draw 0.5, loss 0)",
     "accuracy_spread": "Accuracy varies between games",
 }
-MAX_PLIES = {"tictactoe": 9, "connect4": 42}
+MAX_PLIES = {"tictactoe": 9, "connect4": 42, "chess": 160}  # chess: a long game, not a limit
 ERRORS = ("mistake", "blunder")
 
 
@@ -29,6 +29,9 @@ def centrality(game: str, cell: int) -> float:
     if game == "tictactoe":
         r, c = divmod(cell, 3)
         return 1 - math.hypot(r - 1, c - 1) / math.sqrt(2)
+    if game == "chess":  # the square the piece moves to, measured from the four centre squares
+        r, c = divmod(cell & 63, 8)
+        return 1 - math.hypot(abs(r - 3.5) - 0.5, abs(c - 3.5) - 0.5) / math.hypot(3, 3)
     return 1 - abs(cell - 3) / 3
 
 

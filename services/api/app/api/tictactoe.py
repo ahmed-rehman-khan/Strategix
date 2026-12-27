@@ -6,6 +6,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.domain.coach.move_facts import move_facts
 from app.domain.analysis.regression import fit_report
 from app.domain.agents.minimax import MinimaxAgent
 from app.domain.agents.qlearning import QAgent, load_model
@@ -41,6 +42,7 @@ class MoveResponse(BaseModel):
     time_ms: float
     scores: dict[int, float]
     reason: str
+    facts: list[str] = []
 
 
 def _parse_state(board: list[int]) -> TTTState:
@@ -70,8 +72,15 @@ def _search_reason(state: TTTState, move: int, value: float, slipped: bool) -> s
     return "forced_win" if value > 0 else "lost" if value < 0 else "solid"
 
 
-def _respond(agent: Any, move: int, reason: str) -> MoveResponse:
+def _as_moves(board: tuple[int, ...]) -> list[int]:
+    """A move order that reaches this board (X and O alternate, X first); the facts only depend on the board."""
+    xs, os = [i for i, v in enumerate(board) if v == 1], [i for i, v in enumerate(board) if v == 2]
+    return [m for pair in zip(xs, [*os, None]) for m in pair if m is not None]
+
+
+def _respond(agent: Any, move: int, reason: str, state: TTTState | None = None) -> MoveResponse:
     return MoveResponse(
+        facts=move_facts("tictactoe", _as_moves(state.board), move) if state is not None else [],
         move=move,
         value=agent.value,
         nodes=agent.nodes,
@@ -87,10 +96,10 @@ def choose_move(req: MoveRequest) -> MoveResponse:
 
     if req.agent == "reflex":
         reflex = ReflexAgent()
-        return _respond(reflex, reflex.choose_move(game, state), reflex.reason)
+        return _respond(reflex, reflex.choose_move(game, state), reflex.reason, state)
     if req.agent == "learner":
         learner = QAgent(load_model()["versions"][req.version]["q"])
-        return _respond(learner, learner.choose_move(game, state), "learned")
+        return _respond(learner, learner.choose_move(game, state), "learned", state)
 
     cfg = engine_settings("tictactoe", req.challenge if req.challenge is not None else DEFAULT_CHALLENGE) \
         if req.level == "adaptive" else LEVELS[req.level]
@@ -100,7 +109,7 @@ def choose_move(req: MoveRequest) -> MoveResponse:
         epsilon=float(cfg["epsilon"] or 0),
     )
     move = search.choose_move(game, state)
-    return _respond(search, move, _search_reason(state, move, search.value, search.slipped))
+    return _respond(search, move, _search_reason(state, move, search.value, search.slipped), state)
 
 
 @router.get("/models")

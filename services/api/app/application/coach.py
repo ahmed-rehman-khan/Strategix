@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.application.analysis import ensure_analysis
 from app.application.events import record
-from app.domain.coach.game_report import VERSION, write_report
+from app.domain.coach.chess_llm_coach import explain_chess
+from app.domain.coach.game_report import VERSION, ReportKind, write_report
 from app.domain.coach.llm_coach import explain
 from app.domain.coach.tools import GameKind
 from app.infrastructure import llm
@@ -19,7 +20,7 @@ CACHE_SIZE = 512
 log = logging.getLogger("strategix.coach")
 PER_MINUTE = 6  # AI explanations per client per minute
 
-_cache: OrderedDict[tuple[str, tuple[int, ...], bool], dict[str, Any]] = OrderedDict()
+_cache: OrderedDict[tuple[str, tuple[int, ...], bool], dict[str, Any]] = OrderedDict()  # (game, moves, human first)
 _recent: dict[str, deque[float]] = {}
 _lock = threading.Lock()
 
@@ -67,6 +68,31 @@ def coach_explanation(kind: GameKind, moves: list[int], human_first: bool, clien
     return {**result, "cached": False}
 
 
+def chess_coach_explanation(moves: list[int], client: str) -> dict[str, Any]:
+    """The language-model coach for a chess position, with the same cache, rate limit and fallback as the others."""
+    key = ("chess", tuple(moves), True)
+    with _lock:
+        if key in _cache:
+            _cache.move_to_end(key)
+            return {**_cache[key], "cached": True}
+    if not llm.configured():
+        result = explain_chess(moves, _unavailable("No language model is configured on this server."))
+    elif not _allow(client):
+        result = explain_chess(moves, _unavailable("You asked for several explanations in a minute; wait a moment."))
+    else:
+        result = explain_chess(moves, _chat)
+    if result["source"] == "template":
+        log.warning("coach fallback: %s %s", result["note"], "; ".join(result["problems"]))
+    record("coach", {"game": "chess", "source": result["source"], "provider": result["provider"], "ms": result["ms"],
+                     "problems": result["problems"], "note": result["note"]})
+    if result["source"] == "llm":
+        with _lock:
+            _cache[key] = result
+            if len(_cache) > CACHE_SIZE:
+                _cache.popitem(last=False)
+    return {**result, "cached": False}
+
+
 def game_report(db: Session, g: Game, client: str) -> dict[str, Any]:
     """The written report for one finished game. A model-written report is stored with the game's analysis, so each
     game costs at most one successful model call; the template report is never stored, so a later request can retry."""
@@ -74,7 +100,7 @@ def game_report(db: Session, g: Game, client: str) -> dict[str, Any]:
     stored = current_report(analysis)
     if stored:
         return {**stored, "cached": True}
-    kind: GameKind = "tictactoe" if g.game == "tictactoe" else "connect4"
+    kind: ReportKind = g.game if g.game in ("tictactoe", "connect4", "chess") else "connect4"  # type: ignore[assignment]
     if not llm.configured():
         chat = _unavailable("No language model is configured on this server.")
     elif not _allow(client):

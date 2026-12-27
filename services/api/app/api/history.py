@@ -155,10 +155,13 @@ def list_games(limit: int = 50, player: Player = Depends(current_player), db: Se
 def decisions(limit: int = 300, game: str | None = None, player: Player = Depends(current_player),
               db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     """Every AI move the player has faced, newest first, with the position the AI saw before moving."""
-    stmt = select(Game).where(Game.player_id == player.id, Game.agent != "online", Game.game != "chess").order_by(Game.created_at.desc()).limit(100)
+    stmt = select(Game).where(Game.player_id == player.id, Game.agent != "online").order_by(Game.created_at.desc()).limit(100)
     out: list[dict[str, Any]] = []
     for g in db.scalars(stmt):
         if game and g.game != game:
+            continue
+        if g.game == "chess":
+            out.extend(reversed(_chess_decisions(g)))
             continue
         board, columns, entries = [0] * 9, [], []
         for m in g.moves:
@@ -175,6 +178,24 @@ def decisions(limit: int = 300, game: str | None = None, player: Player = Depend
                 columns.append(m.cell)
         out.extend(reversed(entries))
     return out[: min(limit, 500)]
+
+
+def _chess_decisions(g: Game) -> list[dict[str, Any]]:
+    """The engine's moves in one chess game, each with its notation and the board it saw (64 squares, a1 first)."""
+    p, entries = Position.start(), []
+    for m in g.moves:
+        legal = p.legal_moves()
+        if m.cell not in legal:
+            break
+        if m.by == "ai":
+            entries.append({
+                "id": f"{g.id}:{m.ply}", "game_id": g.id, "game": "chess", "label": g.label, "agent": g.agent,
+                "human_mark": g.human_mark, "when": g.created_at.isoformat(), "ply": m.ply, "cell": m.cell,
+                "value": m.value, "reason": m.reason, "nodes": m.nodes, "time_ms": m.time_ms, "scores": None,
+                "before": p.board64(), "san": p.san(m.cell, legal),
+            })
+        p.make(m.cell)
+    return entries
 
 
 @router.get("/stats")
@@ -213,8 +234,8 @@ def written_report(game_id: str, request: Request, player: Player = Depends(curr
     g = db.get(Game, game_id)
     if g is None or g.player_id != player.id:
         raise HTTPException(404, "Game not found.")
-    if g.game == "chess":
-        raise HTTPException(409, "The written chess report is coming in the next update; the move-by-move review is ready.")
+    if g.game == "chess" and not is_cached(db, g.id):
+        raise HTTPException(409, "The engine is still reviewing this game; the report can be written once the review is ready.")
     if g.agent == "online":
         raise HTTPException(409, "Written reports are for games against the AI; the move-by-move review works for online games.")
     return game_report(db, g, client_id(request))

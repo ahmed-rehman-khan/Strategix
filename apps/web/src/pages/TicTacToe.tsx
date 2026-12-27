@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { askCoach, recordGame, tttMove, type Agent, type CoachResult, type Level, type MoveLog, type MoveResult, type Version } from "../api";
 import { Mark } from "../components/Mark";
 import { addDecision, clearDecisions } from "../decisions";
-import { REASONS } from "../reasons";
+import { MoveWhy } from "../components/MoveWhy";
 import { setReplayTarget } from "../replayTarget";
 import { Seg } from "../components/Seg";
 import { useSettings } from "../settings";
@@ -192,7 +192,7 @@ export default function TicTacToe() {
               <h2>Why the AI chose its move</h2>
               {info ? (
                 <>
-                  <p className="why">{REASONS[info.reason] ?? REASONS.solid}</p>
+                  <MoveWhy reason={info.reason} facts={info.facts} />
                   <p className="note">Searched {info.nodes.toLocaleString()} positions in {info.time_ms} ms.</p>
                 </>
               ) : (

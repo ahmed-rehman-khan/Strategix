@@ -12,7 +12,7 @@ MAX_GAMES = 120
 # A Connect Four analysis takes several seconds, so a request never computes one itself: missing ones are queued
 # in the background (games are normally analysed right after they are saved). A Tic-Tac-Toe analysis takes
 # well under a second, so a few are computed on the spot.
-ON_DEMAND = {"tictactoe": 5, "connect4": 0}
+ON_DEMAND = {"tictactoe": 5, "connect4": 0, "chess": 0}  # chess reviews run in the background after each game
 
 
 def player_records(db: Session, player_id: str, game: str) -> tuple[list[GameRecord], list[str]]:

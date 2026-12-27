@@ -13,6 +13,7 @@ from app.infrastructure.models import Player
 
 router = APIRouter(prefix="/profile", tags=["profile"])
 GameId = Literal["tictactoe", "connect4"]
+AdaptiveGame = Literal["tictactoe", "connect4", "chess"]
 
 
 @router.get("/achievements")
@@ -31,7 +32,7 @@ def profile(game: GameId, background: BackgroundTasks, player: Player = Depends(
 
 
 @router.get("/adaptive")
-def adaptive_difficulty(game: GameId, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
+def adaptive_difficulty(game: AdaptiveGame, player: Player = Depends(current_player), db: Session = Depends(get_db)) -> dict[str, Any]:
     """The fuzzy controller's challenge for the player's next game, with every intermediate step."""
     records, _ = player_records(db, player.id, game)
     return adaptive(game, records)

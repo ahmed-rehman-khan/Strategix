@@ -92,6 +92,8 @@ def test_api_plays_validates_and_records() -> None:
              {"cell": mv("d8h4"), "by": "ai"}]
     saved = client.post("/history/chess", json={"agent": "search", "label": "Search AI · medium", "human_mark": 1, "moves": fools}, headers=h)
     assert saved.status_code == 200 and saved.json()["result"] == "loss"
+    seen = client.get("/history/decisions", params={"game": "chess"}, headers=h).json()
+    assert [d["san"] for d in seen] == ["Qh4#", "e5"] and len(seen[0]["before"]) == 64  # newest first
     unfinished = fools[:2]
     assert client.post("/history/chess", json={"agent": "search", "label": "x", "human_mark": 1, "moves": unfinished}, headers=h).status_code == 422
     resigned = client.post("/history/chess", json={"agent": "search", "label": "x", "human_mark": 1, "moves": unfinished, "resigned": True}, headers=h)
@@ -105,7 +107,7 @@ def test_api_plays_validates_and_records() -> None:
     assert labels[2] == "blunder" and labels[3] == "best"
     assert review["moves"][2]["best_san"] and review["moves"][3]["eval_white"] == -10.0
     assert review["summary"]["human"]["counts"]["blunder"] == 1
-    assert client.get("/history/decisions", headers=h).json() == []  # the Inspector is not for chess yet
+    assert all(d["game"] == "chess" and d["san"] for d in client.get("/history/decisions", headers=h).json())
 
 
 def test_replay_gives_every_board_and_its_notation() -> None:
@@ -212,3 +214,85 @@ def test_engine_finds_a_mate_that_pruning_once_hid() -> None:
     p = Position.from_fen("2rr3k/pp3pp1/1nnqbN1p/3pN3/2pP4/2P3Q1/PPB4P/R4RK1 w - - 0 1")
     a = ChessAgent(depth=3)
     assert p.san(a.best(p)) == "Qg6" and a.value > MATE - 1000
+
+
+def _moves(seq: str) -> list[int]:
+    p, out = Position.start(), []
+    for u in seq.split():
+        m = {uci(x): x for x in p.legal_moves()}[u]
+        p.make(m)
+        out.append(m)
+    return out
+
+
+def test_rule_coach_sees_mate_forks_and_loose_pieces() -> None:
+    from app.domain.coach.chess_coach import advise_chess
+
+    mate = advise_chess(_moves("f2f3 e7e5 g2g4"))
+    assert mate["hint_san"] == "Qh4#" and mate["advice"][0]["rule"] == "mate_now" and mate["outcome"]["verdict"] == "win"
+    fork = advise_chess(_moves("e2e4 e7e6 d1h5 g8f6"))  # Nf6 attacks the queen on h5 and the pawn on e4
+    rules = {a["rule"] for a in fork["advice"]}
+    assert {"their_threat", "hanging", "plan"} <= rules
+    assert fork["hint_san"] in {x["san"] for x in client.post("/games/chess/position", json={"moves": _moves("e2e4 e7e6 d1h5 g8f6")}).json()["legal"]}
+    assert all(s["tool"] for s in fork["steps"]) and any(r["fired"] for r in fork["rules"])
+
+
+def test_llm_chess_coach_is_checked() -> None:
+    from app.domain.coach.chess_llm_coach import check_text, explain_chess
+
+    moves = _moves("e2e4 e7e6 d1h5 g8f6")
+    hint = client.post("/games/chess/coach", json={"moves": moves}).json()["hint_san"].rstrip("+#")
+
+    def says(text: str):
+        return lambda messages, tools: {"content": text, "provider": "fake", "model": "fake-1"}
+
+    good = explain_chess(moves, says(f"Your queen is attacked, so play {hint} to keep it safe."))
+    assert good["source"] == "llm"
+    stray = explain_chess(moves, says(f"Play {hint}, or try Qxf7 instead."))
+    assert stray["source"] == "template" and any("not checked" in p for p in stray["problems"])
+    assert explain_chess(moves, says("Keep your queen safe."))["source"] == "template"  # did not name the move
+
+    calls = iter([
+        {"content": "", "provider": "fake", "model": "fake-1",
+         "tool_calls": [{"id": "1", "function": {"name": "check_move", "arguments": '{"move": "Qxf7"}'}}]},
+        {"content": f"Qxf7 just loses the queen, so play {hint}.", "provider": "fake", "model": "fake-1"},
+    ])
+    checked = explain_chess(moves, lambda messages, tools: next(calls))
+    assert checked["source"] == "llm" and checked["steps"][0]["result"]["rating"] in ("mistake", "blunder")
+    assert check_text("Play Nf3 with **bold**", "Nf3", {"Nf3"}) == ["used markdown"]
+
+
+def test_chess_coach_endpoints() -> None:
+    moves = _moves("e2e4 e7e5")
+    rule = client.post("/games/chess/coach", json={"moves": moves})
+    assert rule.status_code == 200 and rule.json()["game"] == "chess"
+    explained = client.post("/games/chess/coach/explain", json={"moves": moves}).json()
+    assert explained["source"] == "template"  # no model is configured in tests
+    assert client.post("/games/chess/coach", json={"moves": _moves("f2f3 e7e5 g2g4 d8h4")}).status_code == 422
+
+
+def test_written_report_for_chess_uses_notation_and_is_checked() -> None:
+    from app.domain.analysis.chess_review import review_chess
+    from app.domain.coach.game_report import check_report, report_facts, template_report, write_report
+
+    moves = _moves("f2f3 e7e5 g2g4 d8h4")
+    analysis = {"result": "loss", **review_chess([("human" if i % 2 == 0 else "ai", m) for i, m in enumerate(moves)], time_ms=150)}
+    facts, named = report_facts("chess", analysis, "Search AI · hard")
+    assert "g4" in named and any("Game: Chess" in f for f in facts)
+    plain = template_report("chess", analysis, "Search AI · hard")
+    assert "g4" in plain
+    best = analysis["moves"][2]["best_san"].rstrip("+#")
+    ok = f"You lost after 4 moves. At move 3 you played g4 where {best} was the move to find."
+    assert check_report("chess", ok, facts, named, "loss") == []
+    assert any("does not mention" in p for p in check_report("chess", "You lost. At move 3, Bb5 was better.", facts, named, "loss"))
+    written = write_report("chess", analysis, "Search AI · hard", lambda messages, tools: {"content": ok, "provider": "fake", "model": "fake-1"})
+    assert written["source"] == "llm"
+
+
+def test_adaptive_works_for_chess() -> None:
+    from app.domain.modelling.features import centrality
+
+    assert centrality("chess", 28) == 1.0 and centrality("chess", 0) == 0.0  # e4 and a1
+    token = client.post("/auth/guest").json()["token"]
+    r = client.get("/profile/adaptive", params={"game": "chess"}, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200 and r.json()["settings"]["depth"] in (1, 2, 3, 4)

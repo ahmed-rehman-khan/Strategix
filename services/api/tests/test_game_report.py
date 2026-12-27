@@ -27,7 +27,7 @@ def test_facts_name_the_turning_point_and_its_moves() -> None:
     text = "\n".join(facts)
     assert "The player lost after 6 moves" in text and "71.2%" in text
     assert "They came at move 5 (blunder)." in text and "After move" not in text  # the blunder was the player's last move
-    assert "Move 5, the player's blunder: the player played the left square" in text and "fell from 50% to 0%" in text and "the bottom-left square" in text and named == {3, 6}
+    assert "Move 5, the player's blunder: the player played the left square" in text and "fell from 50% to 0%" in text and "the bottom-left square" in text and named == {"the left square", "the bottom-left square"}
 
 
 def test_grounded_report_is_accepted() -> None:

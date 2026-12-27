@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { chessReplay, fetchChessReview, type ChessFrame, type ChessLabel, type ChessReview, type GameDetail } from "../api";
 import { ChessBoard } from "../components/ChessBoard";
 import { numbered } from "../components/ChessThinking";
+import { GameReportCard } from "../components/GameReportCard";
 import { useCountUp } from "../components/useCountUp";
 
 const RESULT = { win: "Win", loss: "Loss", draw: "Draw" };
@@ -97,7 +98,10 @@ export default function ChessReplay({ g, step, setStep, onBack, opponent }: {
           </section>
         </div>
       </div>
-      {review ? <ReviewCards review={review} label={g.label} step={step} onStep={setStep} opponent={opponent} />
+      {review ? <>
+        <ReviewCards review={review} label={g.label} step={step} onStep={setStep} opponent={opponent} />
+        <GameReportCard gameId={g.id} stored={review.report} index={2} />
+      </>
         : reviewFailed ? <p className="err" role="alert">Could not load the engine's review.</p>
           : (
             <section className="card review-wait" aria-live="polite">

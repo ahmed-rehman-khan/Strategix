@@ -92,6 +92,9 @@ def _mse(w: np.ndarray, X: np.ndarray, fixed: np.ndarray, y: np.ndarray, k: floa
     return float(((_sigmoid(k * (X @ w + fixed) / 400) - y) ** 2).mean())
 
 
+STEPS = 2000
+
+
 def fit() -> None:
     d = np.load(DATA)
     X_all, y, gid = d["X"].astype(np.float64), d["y"].astype(np.float64), d["gid"]
@@ -107,16 +110,18 @@ def fit() -> None:
     ks = np.linspace(0.2, 3.0, 57)
     k = float(ks[np.argmin([_mse(hand, X[tr], fixed[tr], y[tr], kk) for kk in ks])])
 
-    # 2. the weights: gradient descent on the squared error of the predicted result, pulled towards the hand weights
-    w, lam, lr = hand.copy(), 2e-4, 4e5
+    # 2. the weights: Adam on the squared error of the predicted result, with an L2 pull towards the hand weights
+    #    (the weights are in centipawns, so a step of about 1 is a sensible size; Adam scales each weight's step itself)
+    w, lam, lr, b1, b2 = hand.copy(), 1e-7, 1.0, 0.9, 0.999
+    m, v = np.zeros_like(w), np.zeros_like(w)
     Xt, ft, yt = X[tr], fixed[tr], y[tr]
     history = []
-    for step in range(3000):
-        z = k * (Xt @ w + ft) / 400
-        s = _sigmoid(z)
-        grad = (2 * (s - yt) * s * (1 - s) * k / 400) @ Xt / len(yt) + lam * (w - hand) / 1e4
-        w -= lr * grad
-        if step % 500 == 0:
+    for step in range(1, STEPS + 1):
+        s = _sigmoid(k * (Xt @ w + ft) / 400)
+        grad = (2 * (s - yt) * s * (1 - s) * k / 400) @ Xt / len(yt) + 2 * lam * (w - hand)
+        m, v = b1 * m + (1 - b1) * grad, b2 * v + (1 - b2) * grad ** 2
+        w -= lr * (m / (1 - b1 ** step)) / (np.sqrt(v / (1 - b2 ** step)) + 1e-12)
+        if step == 1 or step % 250 == 0:
             history.append(round(_mse(w, Xt, ft, yt, k), 6))
     metrics = {
         "train_positions": int(tr.sum()), "test_positions": int(te.sum()), "games": int(len(games)), "k": round(k, 3),
@@ -133,7 +138,7 @@ def fit() -> None:
     spec = {
         "version": 1, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "use": False,
         "weights": weights, "hand": {f: list(v) for f, v in HAND.items()}, "labels": LABELS,
-        "training": {"method": "Texel tuning: logistic model of game results, gradient descent with L2 towards the hand weights",
+        "training": {"method": "Texel tuning: logistic model of game results, fitted by Adam with an L2 pull towards the hand weights",
                      "selfplay": "depth-2 engines, 2-10% random moves, book openings", **metrics},
         "benchmark": [],
     }

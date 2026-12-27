@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { askCoach, c4Move, recordC4, type C4Result, type CoachResult, type Evaluation, type Level, type MoveLog } from "../api";
 import { buildGrid, C4Board, findFour, ROWS } from "../components/C4Board";
 import { Seg } from "../components/Seg";
-import { REASONS } from "../reasons";
+import { MoveWhy } from "../components/MoveWhy";
 import { setReplayTarget } from "../replayTarget";
 import { useSettings } from "../settings";
 import { AdaptiveNote, useAdaptive } from "../components/AdaptiveNote";
@@ -148,7 +148,7 @@ export default function ConnectFour() {
               <h2>Why the AI chose its move</h2>
               {info ? (
                 <>
-                  <p className="why">{REASONS[info.reason] ?? REASONS.solid}</p>
+                  <MoveWhy reason={info.reason} facts={info.facts} />
                   <p className="note">Looked {info.depth} moves ahead, searching {info.nodes.toLocaleString()} positions in {info.time_ms} ms.</p>
                 </>
               ) : <p className="note">Drop a disc and the AI will explain its reply.</p>}

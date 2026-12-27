@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { chessMove, chessPosition, recordChess, type ChessLevel, type ChessReply, type ChessView, type MoveLog } from "../api";
+import { askChessCoach, chessMove, chessPosition, recordChess, type ChessLevel, type ChessReply, type ChessView, type CoachResult, type MoveLog } from "../api";
+import { AdaptiveNote, useAdaptive } from "../components/AdaptiveNote";
 import { ChessBoard } from "../components/ChessBoard";
 import { ChessPiece } from "../components/ChessPiece";
 import { ChessThinking } from "../components/ChessThinking";
+import { CoachCard } from "../components/Coach";
 import { useNotice } from "../components/Notice";
 import { Seg } from "../components/Seg";
 import { setReplayTarget } from "../replayTarget";
 import { useSettings } from "../settings";
 import { playSound } from "../sound";
 
-const LEVELS: { id: ChessLevel; label: string }[] = [{ id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" }];
+const LEVELS: { id: ChessLevel; label: string }[] = [{ id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" }, { id: "adaptive", label: "Adaptive" }];
 const NOTES: Record<ChessLevel, string> = {
   easy: "Looks one move ahead (plus any captures that follow) and plays a random move about a third of the time. Takebacks allowed.",
-  medium: "Looks two moves ahead plus captures, and slips up now and then. Takebacks allowed.",
-  hard: "Searches as deep as it can in 2 seconds, usually four or five moves with every capture sequence played out. No takebacks.",
+  medium: "Looks three moves ahead plus captures, knows the main openings and slips up now and then. Takebacks allowed.",
+  hard: "Searches for 2.5 seconds, usually five or six moves deep with every capture sequence played out, and knows the main openings. No takebacks.",
+  adaptive: "",
 };
 const WHY_END: Record<string, string> = {
   stalemate: "The side to move has no legal move but is not in check.",
@@ -58,21 +61,26 @@ export default function Chess() {
   const listEnd = useRef<HTMLOListElement>(null);
   const { s: settings } = useSettings();
   const notice = useNotice();
+  const { adaptive, failed: adaptiveFailed, refresh: refreshAdaptive, challenge } = useAdaptive("chess", level === "adaptive");
+  const challengeRef = useRef<number | undefined>(undefined); // held fixed for the whole game
+  const [coach, setCoach] = useState<CoachResult | null>(null);
+  const [coaching, setCoaching] = useState(false);
+  const [coachError, setCoachError] = useState("");
 
   const humanSide = human === 1 ? 0 : 1;
   const over = !!pos?.outcome || resigned;
   const humanTurn = !!pos && pos.turn === humanSide && !over;
-  const label = `Search AI · ${level}`;
+  const label = `Search AI · ${level === "adaptive" ? `adaptive ${Math.round(challengeRef.current ?? challenge ?? 50)}` : level}`;
   const lastMove = log.length ? log[log.length - 1].cell : null;
   const last = lastMove !== null ? { from: Math.floor(lastMove / 64) % 64, to: lastMove % 64 } : null;
-  const canTakeBack = level !== "hard" && !over && !busy && log.some((m) => m.by === "human");
+  const canTakeBack = (level === "easy" || level === "medium") && !over && !busy && log.some((m) => m.by === "human");
 
   const sound = (san: string, end = false) => { if (settings.sound) playSound(end ? "end" : san.includes("x") ? "capture" : "move"); };
 
   const aiTurn = async (list: MoveLog[], g: number) => {
     setBusy(true); setError("");
     try {
-      const [r] = await Promise.all([chessMove(list.map((m) => m.cell), levelRef.current), wait(ENGINE_PAUSE_MS)]);
+      const [r] = await Promise.all([chessMove(list.map((m) => m.cell), levelRef.current, levelRef.current === "adaptive" ? challengeRef.current ?? challenge ?? 50 : undefined), wait(ENGINE_PAUSE_MS)]);
       if (g !== gen.current) return;
       setLog([...list, { cell: r.move, by: "ai", value: r.value, reason: r.reason, nodes: r.nodes, time_ms: r.time_ms }]);
       setSans((s) => [...s, r.san]);
@@ -91,6 +99,9 @@ export default function Chess() {
     const g = ++gen.current;
     setLog([]); setSans([]); setInfo(null); setError(""); setResigned(false); setConfirm(false); setPending(null); setHideCard(false);
     setSavedId(null); setSaveFailed(false); recorded.current = false;
+    setCoach(null); setCoachError(""); setCoaching(false);
+    challengeRef.current = challenge;
+    if (levelRef.current === "adaptive" && gen.current > 1) refreshAdaptive();
     setPos(null);
     chessPosition([]).then((p) => {
       if (g !== gen.current) return;
@@ -106,6 +117,8 @@ export default function Chess() {
     const san = pos.legal.find((x) => x.move === m)?.san ?? "";
     const list: MoveLog[] = [...log, { cell: m, by: "human" }];
     const g = gen.current;
+    if (log.length === 0) challengeRef.current = challenge;
+    setCoach(null); setCoachError("");
     setLog(list);
     setSans((s) => [...s, san]);
     setBusy(true);
@@ -128,15 +141,27 @@ export default function Chess() {
     setBusy(true); setError("");
     chessPosition(list.map((x) => x.cell)).then((p) => {
       if (g !== gen.current) return;
-      setLog(list); setSans((s) => s.slice(0, cut)); setPos(p); setInfo(null);
+      setLog(list); setSans((s) => s.slice(0, cut)); setPos(p); setInfo(null); setCoach(null);
       notice.show("Move taken back");
     }).catch(() => { if (g === gen.current) setError("engine"); }).finally(() => { if (g === gen.current) setBusy(false); });
   };
 
   const blocked = () => {
     if (over) notice.show("The game is over. Start a new game, or replay this one from History.");
+    else if (coaching) notice.show("Wait for the coach's advice.");
     else if (busy) notice.show("Wait for the engine's move.");
     else if (error) notice.show("The engine did not reply. Press Retry below.");
+  };
+
+  const getCoach = async () => {
+    if (busy || !humanTurn) return;
+    const g = gen.current;
+    setBusy(true); setCoaching(true); setCoachError("");
+    try {
+      const r = await askChessCoach(log.map((m) => m.cell));
+      if (g === gen.current) setCoach(r);
+    } catch { if (g === gen.current) setCoachError("The coach did not respond. Check your connection, then ask again."); }
+    finally { if (g === gen.current) { setBusy(false); setCoaching(false); } }
   };
 
   // Changing difficulty or colour restarts the game, so ask first once moves have been made.
@@ -167,7 +192,7 @@ export default function Chess() {
   const mated = outcome?.reason === "checkmate" && pos ? pos.board.indexOf(pos.turn === 0 ? 6 : -6) : null;
 
   const status = over ? `${headline}. ${detail}` : !pos ? (error ? "Could not reach the engine." : "Setting up the board…")
-    : busy ? "The engine is thinking…" : humanTurn ? (pos.check ? "Your move: you are in check" : "Your move") : "Waiting for the engine";
+    : coaching ? "The coach is looking at the position…" : busy ? "The engine is thinking…" : humanTurn ? (pos.check ? "Your move: you are in check" : "Your move") : "Waiting for the engine";
   const pairs = Array.from({ length: Math.ceil(sans.length / 2) }, (_, i) => [sans[2 * i], sans[2 * i + 1]]);
   const caps = pos ? captured(pos.board) : null;
   const mine = human === 1 ? 1 : -1;
@@ -206,7 +231,8 @@ export default function Chess() {
           {tray(mine === 1 ? -1 : 1, busy && !humanTurn && !over ? "Engine thinking…" : null)}
           {pos ? (
             <ChessBoard board={pos.board} mine={mine} legal={humanTurn && !busy ? pos.legal : []} onMove={play} onBlocked={blocked}
-              last={last} check={pos.check} turn={pos.turn} mated={mated} overlay={card} />
+              last={last} check={pos.check} turn={pos.turn} mated={mated} overlay={card}
+              hint={coach && humanTurn ? { from: Math.floor(coach.hint / 64) % 64, to: coach.hint % 64 } : null} />
           ) : <div className="chess skeleton" aria-busy="true" />}
           {tray(mine)}
           {notice.node}
@@ -221,7 +247,7 @@ export default function Chess() {
           <section className="card">
             <h2>Opponent</h2>
             <Seg label="Difficulty" value={level} options={LEVELS} onChange={(v) => change({ kind: "level", value: v })} />
-            <p className="note">{NOTES[level]}</p>
+            {level === "adaptive" ? <AdaptiveNote a={adaptive} failed={adaptiveFailed} /> : <p className="note">{NOTES[level]}</p>}
             <h3>You play</h3>
             <Seg label="Your colour" value={human} options={[{ id: 1, label: "White, moves first" }, { id: 2, label: "Black" }]}
               onChange={(m) => change({ kind: "colour", value: m as 1 | 2 })} />
@@ -236,13 +262,15 @@ export default function Chess() {
             )}
             <div className="row">
               <button className="btn primary" onClick={() => newGame()}>New game</button>
-              {level !== "hard" && !over && <button className="btn" onClick={takeBack} disabled={!canTakeBack}>Take back</button>}
+              {(level === "easy" || level === "medium") && !over && <button className="btn" onClick={takeBack} disabled={!canTakeBack}>Take back</button>}
+              {!over && <button className="btn" onClick={getCoach} disabled={busy || !humanTurn}>Ask the coach</button>}
               {over ? <button className="btn" disabled={!savedId} onClick={() => { if (savedId) { setReplayTarget({ id: savedId }); window.location.hash = "#/history"; } }}>Replay game</button>
                 : confirm ? <><button className="btn danger" onClick={() => { setResigned(true); setConfirm(false); sound("", true); }}>Yes, resign</button><button className="btn" onClick={() => setConfirm(false)}>Keep playing</button></>
                   : <button className="btn" onClick={() => setConfirm(true)} disabled={log.length === 0}>Resign</button>}
             </div>
             {saveFailed && <p className="err" role="alert">Could not save the game. <button className="link" onClick={save}>Try again</button></p>}
           </section>
+          <CoachCard result={coach} error={coachError} busy={coaching} moves={log.map((m) => m.cell)} humanFirst={human === 1} />
           <section className="card">
             <h2>Moves <span className="chip">You: {human === 1 ? "White" : "Black"}</span></h2>
             {pairs.length === 0 ? <p className="note flush">{human === 1 ? "You have white: make the first move." : "The engine has white and moves first."}</p> : (

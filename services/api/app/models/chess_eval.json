@@ -1,0 +1,171 @@
+{
+ "version": 1,
+ "created": "2026-12-27T07:19:26+00:00",
+ "use": false,
+ "weights": {
+  "pawn": [
+   107.8,
+   111.4
+  ],
+  "knight": [
+   354.5,
+   295.1
+  ],
+  "bishop": [
+   350.3,
+   309.3
+  ],
+  "rook": [
+   474.9,
+   519.1
+  ],
+  "queen": [
+   1006.2,
+   921.1
+  ],
+  "bishop_pair": [
+   3.2,
+   47.0
+  ],
+  "doubled_pawn": [
+   -25.5,
+   -32.5
+  ],
+  "isolated_pawn": [
+   3.3,
+   -9.5
+  ],
+  "passed_pawn": [
+   0.4,
+   24.3
+  ],
+  "passed_advance": [
+   -2.7,
+   48.8
+  ],
+  "rook_open_file": [
+   42.8,
+   14.4
+  ],
+  "rook_half_open": [
+   8.2,
+   7.1
+  ],
+  "king_shield": [
+   44.5,
+   10.6
+  ],
+  "tempo": [
+   17.0,
+   12.8
+  ]
+ },
+ "hand": {
+  "pawn": [
+   82,
+   94
+  ],
+  "knight": [
+   337,
+   281
+  ],
+  "bishop": [
+   365,
+   297
+  ],
+  "rook": [
+   477,
+   512
+  ],
+  "queen": [
+   1025,
+   936
+  ],
+  "bishop_pair": [
+   30,
+   50
+  ],
+  "doubled_pawn": [
+   -10,
+   -25
+  ],
+  "isolated_pawn": [
+   -10,
+   -15
+  ],
+  "passed_pawn": [
+   5,
+   20
+  ],
+  "passed_advance": [
+   5,
+   15
+  ],
+  "rook_open_file": [
+   25,
+   10
+  ],
+  "rook_half_open": [
+   12,
+   6
+  ],
+  "king_shield": [
+   10,
+   0
+  ],
+  "tempo": [
+   10,
+   5
+  ]
+ },
+ "labels": {
+  "pawn": "Pawn",
+  "knight": "Knight",
+  "bishop": "Bishop",
+  "rook": "Rook",
+  "queen": "Queen",
+  "bishop_pair": "Bishop pair",
+  "doubled_pawn": "Doubled pawn",
+  "isolated_pawn": "Isolated pawn",
+  "passed_pawn": "Passed pawn",
+  "passed_advance": "Passed pawn, per rank advanced",
+  "rook_open_file": "Rook on an open file",
+  "rook_half_open": "Rook on a half-open file",
+  "king_shield": "Pawn sheltering the king",
+  "tempo": "Side to move"
+ },
+ "training": {
+  "method": "Texel tuning: logistic model of game results, fitted by Adam with an L2 pull towards the hand weights",
+  "selfplay": "depth-2 engines, 2-10% random moves, book openings",
+  "train_positions": 44213,
+  "test_positions": 10698,
+  "games": 799,
+  "k": 1.35,
+  "hand_test_mse": 0.132095,
+  "learned_test_mse": 0.133731,
+  "baseline_test_mse": 0.212428,
+  "loss_curve": [
+   0.135807,
+   0.13304,
+   0.13304,
+   0.13304,
+   0.13304,
+   0.13304,
+   0.13304,
+   0.13304,
+   0.13304
+  ],
+  "hand_sign_accuracy": 0.7766,
+  "learned_sign_accuracy": 0.7753
+ },
+ "benchmark": [
+  {
+   "depth": 2,
+   "games": 100,
+   "learned_wins": 31,
+   "draws": 15,
+   "hand_wins": 54,
+   "learned_score": 0.385
+  }
+ ]
+}

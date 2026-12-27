@@ -3,6 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from app.domain.coach.move_facts import move_facts
 from app.domain.agents.connect4_eval import load_evaluator
 from app.domain.agents.connect4_search import WIN, C4Agent
 from app.domain.games.connect4 import C4State, ConnectFour, from_moves, wins_at
@@ -33,6 +34,7 @@ class MoveResponse(BaseModel):
     nodes: int
     time_ms: float
     reason: str
+    facts: list[str] = []
 
 
 def _reason(state: C4State, move: int, value: float, slipped: bool) -> str:
@@ -60,4 +62,5 @@ def choose_move(req: MoveRequest) -> MoveResponse:
                     evaluator=load_evaluator() if req.evaluation == "learned" else None)
     move = agent.choose_move(game, state)
     return MoveResponse(move=move, value=agent.value, depth=agent.reached, nodes=agent.nodes,
-                        time_ms=round(agent.elapsed_ms, 1), reason=_reason(state, move, agent.value, agent.slipped))
+                        time_ms=round(agent.elapsed_ms, 1), reason=_reason(state, move, agent.value, agent.slipped),
+                        facts=move_facts("connect4", req.moves, move))
