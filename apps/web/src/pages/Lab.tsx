@@ -86,7 +86,7 @@ function PathfindingLab({ fs }: { fs: Fullscreen }) {
         </div>
         {heuristic === "weighted" && <p className="note">Overestimate ×3 multiplies the estimate by three, so it is not admissible: A*, IDA* and Weighted A* may now return a costlier route than uniform-cost search.</p>}
         <details className="about"><summary>About this lab</summary>
-          <p className="note">Eight search algorithms solve the same maze at once. Tinted cells are what each one has explored, and the finished route is drawn in sand. Gold cells are mud: entering one costs 5, any other open cell costs 1. Uniform-cost search and Dijkstra's algorithm are the same procedure on a graph like this (both expand the cheapest frontier cell first), so they share one panel. Weighted A* and Bidirectional search are widely used in practice but are not part of the course.</p>
+          <p className="note">Eight search algorithms solve the same maze at once. Tinted cells are what each one has explored, and the finished route is drawn in terracotta. Grey-brown cells are mud: entering one costs 5, any other open cell costs 1. Uniform-cost search and Dijkstra's algorithm are the same procedure on a graph like this (both expand the cheapest frontier cell first), so they share one panel. Weighted A* and Bidirectional search are widely used in practice but are not part of the course.</p>
         </details>
       </section>
       {error && <p className="err" role="alert">{error}</p>}
@@ -227,7 +227,7 @@ function CspSection({ fs }: { fs: Fullscreen }) {
           <Seg label="Route length" value={slack} onChange={setSlack} options={[0, 1, 2, 3, 4].map((k) => ({ id: k, label: k === 0 ? "Shortest" : `+${2 * k} steps` }))} />
         </div>
         <details className="about"><summary>About this lab</summary>
-          <p className="note"><b>Variables:</b> the cell visited at each step. <b>Domains:</b> every open cell. <b>Constraints:</b> the start and goal are fixed (unary), consecutive cells are neighbours and no cell repeats (binary). The task is a route of exactly the chosen length. Each panel shows one strategy searching live: the sand line is the route built so far, and when it shrinks the search has hit a dead end and is backtracking. Plain backtracking can retreat a long way, so its route may grow and collapse many times before it completes. All panels finish together, so compare the counters, not the speed.</p>
+          <p className="note"><b>Variables:</b> the cell visited at each step. <b>Domains:</b> every open cell. <b>Constraints:</b> the start and goal are fixed (unary), consecutive cells are neighbours and no cell repeats (binary). The task is a route of exactly the chosen length. Each panel shows one strategy searching live: the terracotta line is the route built so far, and when it shrinks the search has hit a dead end and is backtracking. Plain backtracking can retreat a long way, so its route may grow and collapse many times before it completes. All panels finish together, so compare the counters, not the speed.</p>
         </details>
       </section>
       {error && <p className="err" role="alert">{error}</p>}

@@ -171,7 +171,7 @@ function AnomalyCard({ p }: { p: ProfileData }) {
   const rows = p.anomalies ?? [];
   const flagged = rows.filter((r) => r.flagged).length;
   return (
-    <section className="card reveal" style={{ ["--i" as string]: 3 }}>
+    <section className="card reveal" style={{ ["--i" as string]: 3, gridColumn: "1 / -1" }}>
       <h2>Unusual games</h2>
       <p className="note flush">An Isolation Forest scores how easy each game is to separate from typical games. A score near 1 means very unusual; the threshold flags the top 5% of the population. {flagged ? `${flagged} of your last ${rows.length} games stand out.` : `None of your last ${rows.length} games stand out.`}</p>
       <div className="scroll">
@@ -238,7 +238,7 @@ function FuzzyCard({ a, game }: { a: Adaptive; game: ProfileGame }) {
       </div>
       <p className="note">A fuzzy-logic controller reads your recent games and sets how hard the AI plays. {a.note}</p>
       <ol className="steps">
-        <li><b>Fuzzify.</b> Each measurement belongs partly to overlapping sets. Your value is the sand line.</li>
+        <li><b>Fuzzify.</b> Each measurement belongs partly to overlapping sets. Your value is the terracotta line.</li>
       </ol>
       <div className="mlgrid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(240px, 100%), 1fr))", marginTop: 8 }}>
         {ins.map((v) => (

@@ -16,7 +16,7 @@ function TttBoard({ moves, aMark }: { moves: number[]; aMark: number }) {
   );
 }
 
-/** Pick any game from a list and step through it move by move. Player A is drawn in sand, player B in green. */
+/** Pick any game from a list and step through it move by move. Player A is drawn in terracotta, player B in green. */
 export function GameViewer({ game, games, nameA, nameB, title = "Game viewer" }: { game: ArenaGame; games: GameRec[]; nameA: string; nameB: string; title?: string }) {
   const [sel, setSel] = useState(0);
   const [step, setStep] = useState(0);
