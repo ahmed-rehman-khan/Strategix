@@ -223,7 +223,7 @@ export default function History() {
               {games.map((g) => (
                 <li key={g.id} className="entry">
                   <span className={`chip ${g.result}`}>{RESULT[g.result]}</span>
-                  <div><b>{g.label}</b><p className="stat">{GAME_NAME[g.game]} · {new Date(g.created_at).toLocaleString()} · {g.moves} moves</p></div>
+                  <div><b>{g.label}</b><p className="stat">{GAME_NAME[g.game]} · {new Date(g.created_at).toLocaleString()} · {g.game === "chess" ? Math.ceil(g.moves / 2) : g.moves} moves</p></div>
                   <button className="btn" onClick={() => setOpen({ id: g.id })}>Replay</button>
                 </li>
               ))}
