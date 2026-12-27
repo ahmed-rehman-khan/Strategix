@@ -17,7 +17,7 @@ function Bar({ label, value, note, tone }: { label: string; value: number; note?
   );
 }
 
-function Lines({ series, xs, yMin, yMax, mark }: { series: { name: string; cls: string; pts: [number, number][] }[]; xs: { v: number; label: string }[]; yMin: number; yMax: number; mark?: number }) {
+export function Lines({ series, xs, yMin, yMax, mark, fmt = (v) => pct(v, 0) }: { series: { name: string; cls: string; pts: [number, number][] }[]; xs: { v: number; label: string }[]; yMin: number; yMax: number; mark?: number; fmt?: (v: number) => string }) {
   const W = 520, H = 220, L = 42, R = 12, T = 10, B = 28;
   const x0 = Math.min(...xs.map((t) => t.v)), x1 = Math.max(...xs.map((t) => t.v));
   const sx = (v: number) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
@@ -25,7 +25,7 @@ function Lines({ series, xs, yMin, yMax, mark }: { series: { name: string; cls: 
   return (
     <>
       <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={series.map((s) => s.name).join(" and ")}>
-        {[0, 0.5, 1].map((f) => { const v = yMin + f * (yMax - yMin); return <g key={f}><line className="grid" x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} /><text className="ax" x={L - 6} y={sy(v) + 4} textAnchor="end">{pct(v, 0)}</text></g>; })}
+        {[0, 0.5, 1].map((f) => { const v = yMin + f * (yMax - yMin); return <g key={f}><line className="grid" x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} /><text className="ax" x={L - 6} y={sy(v) + 4} textAnchor="end">{fmt(v)}</text></g>; })}
         {xs.map((t) => <text key={t.v} className="ax" x={sx(t.v)} y={H - 8} textAnchor="middle">{t.label}</text>)}
         {mark !== undefined && <line className="mark-line" x1={sx(mark)} x2={sx(mark)} y1={T} y2={H - B} />}
         {series.map((s) => <path key={s.name} className={`ln ${s.cls}`} d={s.pts.map(([x, y], i) => `${i ? "L" : "M"}${sx(x)} ${sy(y)}`).join(" ")} />)}

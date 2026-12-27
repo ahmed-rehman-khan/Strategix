@@ -125,3 +125,12 @@ class Rating(Base):
     draws: Mapped[int] = mapped_column(default=0)
     losses: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)
+
+
+class RookieModel(Base):
+    """One player's trained Rookie (the chess agent that learns piece values from an uploaded file)."""
+    __tablename__ = "rookie_models"
+    player_id: Mapped[str] = mapped_column(ForeignKey("players.id"), primary_key=True)
+    weights: Mapped[list[float]] = mapped_column(JSON)
+    training: Mapped[dict[str, Any]] = mapped_column(JSON)  # the last run: file name, sizes, loss curve, accuracy, time
+    updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)

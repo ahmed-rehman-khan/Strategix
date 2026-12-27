@@ -373,3 +373,19 @@ export const chessCompare = (moves: number[]) => request<{ opinions: ChessOpinio
 export const chessReplay = (moves: number[]) => request<ChessFrame[]>("/games/chess/replay", post({ moves }));
 export const recordChess = (body: { agent: "search"; label: string; human_mark: 1 | 2; moves: MoveLog[]; resigned?: boolean }) =>
   request<GameSummary>("/history/chess", post(body));
+
+export interface RookieTraining {
+  file: string; positions: number; train_positions: number; test_positions: number; skipped: number;
+  loss_before: number; loss_after: number; accuracy: number | null; decided: number; ms: number;
+  curve: { step: number; train: number; test: number | null }[];
+  results: { white: number; black: number; draw: number };
+}
+export interface RookieState { trained: boolean; pieces: string[]; weights: number[]; values: number[] | null; training: RookieTraining | null; updated_at: string | null }
+export interface RookieMove {
+  move: number; san: string; tied: number; considered: number; trained: boolean; ms: number; position: ChessView;
+  options: { san: string; chance: number; played: boolean }[];
+}
+export const fetchRookie = () => request<RookieState>("/rookie");
+export const trainRookie = (name: string, text: string) => request<RookieState>("/rookie/train", post({ name, text }));
+export const resetRookie = () => request<RookieState>("/rookie/reset", post({}));
+export const rookieMove = (moves: number[]) => request<RookieMove>("/rookie/move", post({ moves }));

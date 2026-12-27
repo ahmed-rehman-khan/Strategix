@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 WEB, API = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/")
 OUT = Path(sys.argv[3] if len(sys.argv) > 3 else "qa-screenshots")
 OUT.mkdir(parents=True, exist_ok=True)
-ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena", "/profile", "/agents", "/play", "/chess"]
+ROUTES = ["/", "/tictactoe", "/connect4", "/lab", "/ml", "/history", "/inspector", "/arena", "/profile", "/agents", "/play", "/chess", "/rookie"]
 VIEWPORTS = {"phone": (390, 844), "tablet": (820, 1180), "desktop": (1280, 800)}
 OVERFLOW = """() => {
   const w = document.documentElement.clientWidth, bad = [];
@@ -510,6 +510,42 @@ def online_chess(a, b, tag: str) -> int:
     return problems
 
 
+def rookie_flow(page, tag: str) -> int:
+    """Teach Rookie: untrained it sees every move as equal; after training on the sample file it takes the free
+    bishop in the same position; then reset."""
+    bad = 0
+    try:
+        page.goto(f"{WEB}/#/")
+        page.wait_for_timeout(300)
+        page.goto(f"{WEB}/#/rookie")
+        page.wait_for_selector(".side-cards .chip", timeout=15000)
+        if page.locator("button:has-text('Reset to untrained')").count():
+            page.click("button:has-text('Reset to untrained')")
+        page.wait_for_selector("text=Untrained", timeout=15000)
+        page.click("button:has-text('Offer it a free piece')")
+        page.wait_for_selector("text=looked the same to it", timeout=15000)
+        page.screenshot(path=str(OUT / f"{tag}-rookie-untrained.png"), full_page=True)
+        page.set_input_files("input[type=file]", str(Path(__file__).resolve().parents[1] / "public" / "rookie-sample.csv"))
+        page.wait_for_selector("text=Play the same position again", timeout=30000)
+        page.click("button:has-text('Same position again')")
+        page.wait_for_selector(".hrow.played", timeout=15000)
+        page.wait_for_function("!document.body.innerText.includes('looked the same to it')", timeout=15000)
+        played = page.locator(".hrow.played .mono").first.inner_text().replace("\u2713", "").strip()
+        if "xa6" not in played:
+            print(f"{tag:8s} ROOKIE did not take the bishop after training: {played}")
+            bad += 1
+        bad += check(page, f"{tag}-rookie")
+        page.screenshot(path=str(OUT / f"{tag}-rookie-trained.png"), full_page=True)
+        page.click("button:has-text('Reset to untrained')")
+        page.wait_for_selector("text=Untrained", timeout=10000)
+        print(f"{tag:8s} rookie ok ({played})")
+    except Exception as exc:  # noqa: BLE001
+        print(f"{tag:8s} ROOKIE FAILED {str(exc)[:200]}")
+        page.screenshot(path=str(OUT / f"{tag}-rookie-fail.png"), full_page=True)
+        bad += 1
+    return bad
+
+
 def main() -> int:
     token, problems = seed(), 0
     with sync_playwright() as p:
@@ -562,6 +598,7 @@ def main() -> int:
             problems += admin_flow(page, name)
             problems += online_flow(browser, name, opts)
             problems += chess_flow(page, name)
+            problems += rookie_flow(page, name)
             for e in dict.fromkeys(errors):
                 print(f"{name:8s} ERROR {e}")
             problems += len(set(errors))
